@@ -2,75 +2,106 @@
 const express = require("express");
 const http = require("http");
 const path = require("path");
+const crypto = require("crypto");
 const { Server } = require("socket.io");
 
 const app = express();
 const server = http.createServer(app);
-
 const io = new Server(server, {
   cors: { origin: "*" }
 });
 
 const PORT = process.env.PORT || 3000;
 const ROOM_LIMIT = 100;
+const WORLD_SIZE = 10000;
+const FOOD_TARGET = 1000;
 
 const rooms = new Map();
+let nextRoomNumber = 1;
 
 app.use(express.static(path.join(__dirname)));
 
-app.get("/health", (req, res) => {
+app.get("/health", (_req, res) => {
   res.json({
     status: "online",
     game: "Snake Arena",
+    worldSize: WORLD_SIZE,
     rooms: rooms.size
   });
 });
 
+const makeId = () => crypto.randomUUID();
+const rand = (min, max) =>
+  Math.random() * (max - min) + min;
+
 function createFood() {
-  const random = Math.random();
+  const roll = Math.random();
 
   let type = "normal";
-  let value = 1;
 
-  if (random > 0.82 && random < 0.96) {
-    type = "big";
-    value = 4;
-  } else if (random >= 0.96) {
+  if (roll > 0.965) {
     type = "juice";
-    value = 0;
+  } else if (roll > 0.82) {
+    type = "big";
   }
 
   return {
-    id: Math.random().toString(36).slice(2),
-    x: (Math.random() - 0.5) * 160,
-    z: (Math.random() - 0.5) * 160,
+    id: makeId(),
+    x: rand(-WORLD_SIZE / 2 + 30, WORLD_SIZE / 2 - 30),
+    z: rand(-WORLD_SIZE / 2 + 30, WORLD_SIZE / 2 - 30),
     type,
-    value
+    value: type === "big" ? 4 : type === "normal" ? 1 : 0
   };
 }
 
-function createRoom() {
-  const id = String(rooms.size + 1);
+function createRoom(options = {}) {
+  const roomId = String(nextRoomNumber++);
 
   const room = {
-    id,
+    id: roomId,
+    name: String(options.name || `Arena ${roomId}`).slice(0, 24),
+    isPrivate: Boolean(options.isPrivate),
+    password: options.isPrivate ? String(options.password || "") : "",
     players: new Map(),
-    foods: Array.from({ length: 100 }, createFood)
+    foods: Array.from(
+      { length: FOOD_TARGET },
+      createFood
+    )
   };
 
-  rooms.set(id, room);
+  rooms.set(roomId, room);
 
   return room;
 }
 
-function findRoom() {
-  for (const room of rooms.values()) {
-    if (room.players.size < ROOM_LIMIT) {
-      return room;
-    }
-  }
+function publicRoom(room) {
+  return {
+    id: room.id,
+    name: room.name,
+    isPrivate: room.isPrivate,
+    count: room.players.size,
+    limit: ROOM_LIMIT
+  };
+}
 
-  return createRoom();
+function listRooms() {
+  return [...rooms.values()]
+    .filter(room => room.players.size > 0)
+    .map(publicRoom)
+    .sort((a, b) => b.count - a.count);
+}
+
+function emitRoomList() {
+  io.emit("rooms:list", listRooms());
+}
+
+function randomSpawn() {
+  const margin = 150;
+
+  return {
+    x: rand(-WORLD_SIZE / 2 + margin, WORLD_SIZE / 2 - margin),
+    z: rand(-WORLD_SIZE / 2 + margin, WORLD_SIZE / 2 - margin)
+  };
 }
 
 function publicPlayer(player) {
@@ -87,18 +118,19 @@ function publicPlayer(player) {
 }
 
 function dropSnakeFood(room, player) {
-  for (let i = 0; i < player.length; i++) {
+  const amount = Math.min(player.length, 150);
+
+  for (let i = 0; i < amount; i++) {
     const food = {
-      id: Math.random().toString(36).slice(2),
-      x: player.x + (Math.random() - 0.5) * 9,
-      z: player.z + (Math.random() - 0.5) * 9,
+      id: makeId(),
+      x: player.x + rand(-18, 18),
+      z: player.z + rand(-18, 18),
       type: "drop",
       value: 1,
       expiresAt: Date.now() + 60000
     };
 
     room.foods.push(food);
-
     io.to(room.id).emit("food:spawned", food);
   }
 }
@@ -135,55 +167,149 @@ function leaveRoom(socket) {
 
   socket.leave(roomId);
   socket.data.roomId = null;
+
+  emitRoomList();
 }
 
-io.on("connection", (socket) => {
-
-  // O'yinchini xonaga qo'shish
-  socket.on("player:join", (data = {}) => {
-
-    leaveRoom(socket);
-
-    const room = findRoom();
-
-    const player = {
-      id: socket.id,
-      name: String(data.name || "O‘yinchi").slice(0, 20),
-      x: (Math.random() - 0.5) * 100,
-      z: (Math.random() - 0.5) * 100,
-      angle: Math.random() * Math.PI * 2,
-      score: 0,
-      length: 5,
-      alive: true,
-      lastUpdate: Date.now()
-    };
-
-    room.players.set(socket.id, player);
-
-    socket.join(room.id);
-    socket.data.roomId = room.id;
-
-    socket.emit("room:joined", {
-      roomId: room.id,
-      limit: ROOM_LIMIT,
-      players: [...room.players.values()].map(publicPlayer),
-      foods: room.foods
+function joinRoom(socket, room, data = {}) {
+  if (!room || room.players.size >= ROOM_LIMIT) {
+    socket.emit("room:error", {
+      message: "Bu xona to‘la."
     });
+    return;
+  }
 
-    socket.to(room.id).emit(
-      "player:joined",
-      publicPlayer(player)
+  leaveRoom(socket);
+
+  const spawn = randomSpawn();
+
+  const player = {
+    id: socket.id,
+    name: String(data.name || "O‘yinchi")
+      .trim()
+      .slice(0, 20) || "O‘yinchi",
+    x: spawn.x,
+    z: spawn.z,
+    angle: rand(0, Math.PI * 2),
+    score: 0,
+    length: 5,
+    alive: true,
+    boostUntil: 0,
+    lastUpdate: Date.now()
+  };
+
+  room.players.set(socket.id, player);
+
+  socket.join(room.id);
+  socket.data.roomId = room.id;
+
+  socket.emit("room:joined", {
+    roomId: room.id,
+    roomName: room.name,
+    worldSize: WORLD_SIZE,
+    limit: ROOM_LIMIT,
+    players: [...room.players.values()].map(publicPlayer),
+    foods: room.foods
+  });
+
+  socket.to(room.id).emit(
+    "player:joined",
+    publicPlayer(player)
+  );
+
+  io.to(room.id).emit("room:count", {
+    count: room.players.size,
+    limit: ROOM_LIMIT
+  });
+
+  emitRoomList();
+}
+
+io.on("connection", socket => {
+
+  // Xonalar ro‘yxati
+  socket.on("rooms:list", () => {
+    socket.emit("rooms:list", listRooms());
+  });
+
+  // Tezkor o‘yin
+  socket.on("room:quick", (data = {}) => {
+    let room = [...rooms.values()].find(
+      r => !r.isPrivate && r.players.size < ROOM_LIMIT
     );
 
-    io.to(room.id).emit("room:count", {
-      count: room.players.size,
-      limit: ROOM_LIMIT
+    if (!room) {
+      room = createRoom();
+    }
+
+    joinRoom(socket, room, data);
+  });
+
+  // Yangi xona yaratish
+  socket.on("room:create", (data = {}) => {
+    const isPrivate = Boolean(data.isPrivate);
+    const password = String(data.password || "");
+
+    if (isPrivate && password.length < 4) {
+      socket.emit("room:error", {
+        message: "Parol kamida 4 ta belgidan iborat bo‘lsin."
+      });
+      return;
+    }
+
+    const room = createRoom({
+      name: data.roomName || "Yangi xona",
+      isPrivate,
+      password
     });
+
+    joinRoom(socket, room, data);
+  });
+
+  // Mavjud xonaga qo‘shilish
+  socket.on("room:join", (data = {}) => {
+    const room = rooms.get(String(data.roomId || ""));
+
+    if (!room) {
+      socket.emit("room:error", {
+        message: "Xona topilmadi yoki yopilgan."
+      });
+      return;
+    }
+
+    if (
+      room.isPrivate &&
+      String(data.password || "") !== room.password
+    ) {
+      socket.emit("room:error", {
+        message: "Xona paroli noto‘g‘ri."
+      });
+      return;
+    }
+
+    joinRoom(socket, room, data);
+  });
+
+  // Eski frontend bilan moslik
+  socket.on("player:join", (data = {}) => {
+    let room = [...rooms.values()].find(
+      r => !r.isPrivate && r.players.size < ROOM_LIMIT
+    );
+
+    if (!room) {
+      room = createRoom();
+    }
+
+    joinRoom(socket, room, data);
+  });
+
+  // Xonadan chiqish
+  socket.on("room:leave", () => {
+    leaveRoom(socket);
   });
 
   // Ilon harakati
   socket.on("player:move", (data = {}) => {
-
     const room = rooms.get(socket.data.roomId);
     const player = room?.players.get(socket.id);
 
@@ -198,24 +324,34 @@ io.on("connection", (socket) => {
     const now = Date.now();
 
     const dt = Math.min(
-      0.12,
+      0.15,
       Math.max(0.016, (now - player.lastUpdate) / 1000)
     );
 
-    const maxStep = 13 * dt + 1.5;
+    const boosted = now < player.boostUntil;
+    const maxSpeed = boosted ? 20 : 12;
+    const maxStep = maxSpeed * dt + 2;
 
     const dx = x - player.x;
     const dz = z - player.z;
     const distance = Math.hypot(dx, dz);
 
-    if (distance > maxStep) {
-      const scale = maxStep / distance;
-      player.x += dx * scale;
-      player.z += dz * scale;
-    } else {
-      player.x = x;
-      player.z = z;
-    }
+    const scale = distance > maxStep
+      ? maxStep / distance
+      : 1;
+
+    player.x += dx * scale;
+    player.z += dz * scale;
+
+    player.x = Math.max(
+      -WORLD_SIZE / 2,
+      Math.min(WORLD_SIZE / 2, player.x)
+    );
+
+    player.z = Math.max(
+      -WORLD_SIZE / 2,
+      Math.min(WORLD_SIZE / 2, player.z)
+    );
 
     player.angle = angle;
     player.lastUpdate = now;
@@ -226,20 +362,19 @@ io.on("connection", (socket) => {
     );
   });
 
-  // Ovqat yeyish
-  socket.on("food:collect", ({ id } = {}) => {
-
+  // Ovqat yig‘ish
+  socket.on("food:collect", ({ id: foodId } = {}) => {
     const room = rooms.get(socket.data.roomId);
     const player = room?.players.get(socket.id);
 
     if (!room || !player || !player.alive) return;
-    if (typeof id !== "string") return;
+    if (typeof foodId !== "string") return;
 
     const index = room.foods.findIndex(
-      food => food.id === id
+      food => food.id === foodId
     );
 
-    if (index === -1) return;
+    if (index < 0) return;
 
     const food = room.foods[index];
 
@@ -247,38 +382,48 @@ io.on("connection", (socket) => {
       Math.hypot(
         food.x - player.x,
         food.z - player.z
-      ) > 3.2
+      ) > 5
     ) return;
 
     room.foods.splice(index, 1);
 
-    if (food.type !== "juice") {
+    if (food.type === "juice") {
+      player.boostUntil =
+        Math.max(Date.now(), player.boostUntil) + 30000;
+
+      socket.emit("player:boost", {
+        until: player.boostUntil
+      });
+    } else {
       player.score += food.value * 10;
       player.length += food.value;
     }
 
     socket.emit("food:collected", {
-      id,
+      id: foodId,
       food,
       score: player.score,
       length: player.length
     });
 
-    io.to(room.id).emit("food:removed", { id });
+    io.to(room.id).emit("food:removed", {
+      id: foodId
+    });
 
-    const replacement = createFood();
+    if (room.foods.length < FOOD_TARGET) {
+      const replacement = createFood();
 
-    room.foods.push(replacement);
+      room.foods.push(replacement);
 
-    io.to(room.id).emit(
-      "food:spawned",
-      replacement
-    );
+      io.to(room.id).emit(
+        "food:spawned",
+        replacement
+      );
+    }
   });
 
-  // Ilon o'lishi
+  // O‘yinchi halok bo‘lishi
   socket.on("player:die", () => {
-
     const room = rooms.get(socket.data.roomId);
     const player = room?.players.get(socket.id);
 
@@ -295,7 +440,6 @@ io.on("connection", (socket) => {
 
   // Yozma chat
   socket.on("chat:message", (data = {}) => {
-
     const room = rooms.get(socket.data.roomId);
 
     if (!room) return;
@@ -319,13 +463,11 @@ io.on("connection", (socket) => {
   });
 });
 
-// TOP 5 va 60 soniyalik yemishlarni tozalash
+// TOP 5 va muddati tugagan ovqatlarni tekshirish
 setInterval(() => {
-
   const now = Date.now();
 
   for (const room of rooms.values()) {
-
     const expired = room.foods.filter(
       food => food.expiresAt && food.expiresAt <= now
     );
@@ -337,8 +479,10 @@ setInterval(() => {
         food => !ids.has(food.id)
       );
 
-      for (const id of ids) {
-        io.to(room.id).emit("food:removed", { id });
+      for (const foodId of ids) {
+        io.to(room.id).emit("food:removed", {
+          id: foodId
+        });
       }
     }
 
@@ -350,10 +494,11 @@ setInterval(() => {
 
     io.to(room.id).emit("leaderboard", top);
   }
-
 }, 1000);
 
 server.listen(PORT, "0.0.0.0", () => {
-  console.log("Snake Arena server: " + PORT);
+  console.log(
+    `Snake Arena server listening on ${PORT}; world ${WORLD_SIZE}x${WORLD_SIZE}`
+  );
 });
-    
+                       
