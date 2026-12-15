@@ -5,74 +5,219 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
 <title>Snake Arena</title>
+
 <script src="https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js"></script>
 <script src="https://cdn.socket.io/4.8.1/socket.io.min.js"></script>
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
+
 <style>
 *{box-sizing:border-box}
-html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#07131b;color:white;font-family:Arial;touch-action:none}
+html,body{
+ margin:0;width:100%;height:100%;overflow:hidden;
+ background:#07131b;color:white;font-family:Arial;
+ touch-action:none
+}
 #game{position:fixed;inset:0;width:100%;height:100%}
-.hud{position:fixed;top:8px;left:8px;right:8px;z-index:3;display:flex;justify-content:space-between;gap:5px;pointer-events:none}
-.panel{background:#071b2bed;border:1px solid #31596c;border-radius:10px;padding:8px;font-size:11px;min-width:75px}
-.panel strong{display:block;color:#51efa0;font-size:19px;margin-top:3px}
+button,input{font:inherit}
+button{cursor:pointer}
+.hud{
+ position:fixed;top:8px;left:8px;right:8px;z-index:3;
+ display:flex;justify-content:space-between;gap:5px;
+ pointer-events:none
+}
+.panel{
+ background:#071b2bed;border:1px solid #31596c;
+ border-radius:10px;padding:8px;font-size:11px;
+ min-width:70px
+}
+.panel strong{
+ display:block;color:#51efa0;font-size:18px;margin-top:3px
+}
 #rank{width:145px}
-.rankrow{display:flex;justify-content:space-between;padding:3px 0;border-bottom:1px solid #294454}
-#joystick{position:fixed;z-index:4;left:20px;bottom:25px;width:125px;height:125px;border-radius:50%;background:#17364bcc;border:2px solid #70a9bd}
-#stick{position:absolute;left:35px;top:35px;width:52px;height:52px;border-radius:50%;background:#52e99c;border:3px solid white}
-#boost{position:fixed;z-index:4;right:20px;bottom:38px;width:90px;height:90px;border-radius:50%;background:#d88b17;border:2px solid #ffe18b;color:white;font-weight:bold}
-#settings{position:fixed;z-index:5;right:10px;top:95px;background:#102b40;border:1px solid #47758b;border-radius:12px;padding:9px}
-#settings button,#voice button{display:block;margin:4px 0;padding:8px;border:0;border-radius:8px;background:#24536a;color:white}
-#voice{position:fixed;z-index:5;left:50%;bottom:10px;transform:translateX(-50%);display:flex;gap:5px}
-#voice button{background:#24536a}
-#toast{position:fixed;z-index:5;top:145px;left:50%;transform:translateX(-50%);background:#092235ed;border:1px solid #397889;border-radius:20px;padding:9px 14px;white-space:nowrap;font-size:12px}
-#startscreen,#dead{position:fixed;z-index:10;inset:0;background:#06121bee;display:flex;align-items:center;justify-content:center;padding:20px}
+.rankrow{
+ display:flex;justify-content:space-between;
+ padding:3px 0;border-bottom:1px solid #294454
+}
+#joystick{
+ position:fixed;z-index:4;left:20px;bottom:25px;
+ width:125px;height:125px;border-radius:50%;
+ background:#17364bcc;border:2px solid #70a9bd
+}
+#stick{
+ position:absolute;left:35px;top:35px;
+ width:52px;height:52px;border-radius:50%;
+ background:#52e99c;border:3px solid white
+}
+#boost{
+ position:fixed;z-index:4;right:20px;bottom:38px;
+ width:90px;height:90px;border-radius:50%;
+ background:#d88b17;border:2px solid #ffe18b;
+ color:white;font-weight:bold
+}
+#toast{
+ position:fixed;z-index:5;top:140px;left:50%;
+ transform:translateX(-50%);
+ background:#092235ed;border:1px solid #397889;
+ border-radius:20px;padding:9px 14px;
+ white-space:nowrap;font-size:12px
+}
+#startscreen,#dead{
+ position:fixed;z-index:10;inset:0;
+ background:#06121bee;display:flex;
+ align-items:center;justify-content:center;
+ padding:15px;overflow-y:auto
+}
 #dead{display:none}
-.card{width:100%;max-width:350px;text-align:center;background:#10283a;border:1px solid #397080;border-radius:18px;padding:22px}
-h1{color:#55efa0}
-p{font-size:14px;line-height:1.5;color:#c2d6df}
-.mainbtn{background:#42e593;color:#082219;border:0;border-radius:12px;padding:14px 22px;font-weight:bold}
+.card{
+ width:100%;max-width:390px;text-align:center;
+ background:#10283a;border:1px solid #397080;
+ border-radius:18px;padding:20px
+}
+h1{color:#55efa0;margin-top:0}
+p{font-size:13px;line-height:1.5;color:#c2d6df}
+.field{
+ width:100%;padding:12px;margin:5px 0;
+ border-radius:9px;border:1px solid #527080;
+ background:#071b2b;color:white
+}
+.mainbtn{
+ width:100%;background:#42e593;color:#082219;
+ border:0;border-radius:10px;padding:13px;
+ font-weight:bold;margin:5px 0
+}
+.subbtn{
+ width:100%;background:#24536a;color:white;
+ border:1px solid #47758b;border-radius:10px;
+ padding:12px;margin:5px 0
+}
+.room{
+ background:#0b1e2d;border:1px solid #31596c;
+ border-radius:10px;padding:10px;margin:7px 0;
+ text-align:left;font-size:13px
+}
+.room button{margin-top:7px}
+#roomList{
+ max-height:190px;overflow-y:auto;
+ text-align:left
+}
+#roomPanel{display:none}
+#gameMenu{display:block}
+#dead .card{max-width:350px}
+#settings{
+ position:fixed;z-index:5;right:8px;top:105px
+}
+#settings button{
+ display:block;margin:4px;padding:8px;
+ border:0;border-radius:8px;
+ background:#24536a;color:white
+}
 #settingsPanel{display:none}
 </style>
 </head>
+
 <body>
 
 <canvas id="game"></canvas>
 
 <div class="hud">
- <div class="panel">BALL<strong id="score">0</strong><small id="level">LEVEL 1</small></div>
+ <div class="panel">
+  BALL<strong id="score">0</strong>
+  <small id="level">LEVEL 1</small>
+ </div>
+
  <div class="panel" id="rank">
   <b>🏆 TOP 5</b>
   <div id="ranklist"></div>
  </div>
- <div class="panel">XONA<strong id="roomcount">1 / 100</strong><small>Snake Arena</small></div>
+
+ <div class="panel">
+  XONA<strong id="roomcount">0 / 100</strong>
+  <small id="roomName">Snake Arena</small>
+ </div>
 </div>
 
-<div id="toast">🐍 Snake Arena'ga xush kelibsiz!</div>
+<div id="toast">🐍 Snake Arena</div>
 
 <div id="settings">
- <button id="settingsBtn">⚙️ SOZLAMALAR</button>
+ <button id="settingsBtn">⚙️</button>
  <div id="settingsPanel">
   <button id="musicBtn">🎵 Musiqa: ON</button>
   <button id="soundBtn">🔊 Ovoz: ON</button>
  </div>
 </div>
 
-<div id="joystick"><div id="stick"></div></div>
-<button id="boost">⚡<br>TEZLIK</button>
-
-<div id="voice">
- <button id="micBtn">🎤 Mikrofon</button>
- <button id="speakerBtn">🔊 Karnay</button>
+<div id="joystick">
+ <div id="stick"></div>
 </div>
+
+<button id="boost">⚡<br>TEZLIK</button>
 
 <div id="startscreen">
  <div class="card">
+
   <h1>🐍 SNAKE ARENA</h1>
-  <p>3D arena. Ovqat yig‘ing, iloningizni kattalashtiring va TOP 1 bo‘ling!</p>
-  <input id="nickname" maxlength="20" placeholder="O‘yinchi nikini yozing"
-   style="width:100%;padding:13px;border-radius:10px;border:1px solid #527080;margin-bottom:12px">
-  <br>
-  <button class="mainbtn" id="start">▶ O‘YINNI BOSHLASH</button>
+
+  <p>
+   Katta 3D maydonda o‘yna.
+   Ovqat yig‘, iloningni kattalashtir
+   va TOP 1 bo‘l!
+  </p>
+
+  <input id="nickname" class="field"
+   maxlength="20" placeholder="O‘yinchi nikini yozing">
+
+  <div id="gameMenu">
+
+   <button class="mainbtn" id="quickBtn">
+    ⚡ TEZKOR O‘YIN
+   </button>
+
+   <button class="subbtn" id="showRooms">
+    🌐 MAVJUD XONALAR
+   </button>
+
+   <button class="subbtn" id="showCreate">
+    ➕ XONA YARATISH
+   </button>
+
+  </div>
+
+  <div id="roomPanel">
+
+   <h3 id="panelTitle">🌐 XONALAR</h3>
+
+   <div id="roomList">
+    Xonalar yuklanmoqda...
+   </div>
+
+   <button class="subbtn" id="refreshRooms">
+    🔄 Yangilash
+   </button>
+
+   <div id="createFields" style="display:none">
+    <input id="roomNameInput" class="field"
+     maxlength="24" placeholder="Xona nomi">
+
+    <label style="display:block;text-align:left;margin:10px 0">
+     <input type="checkbox" id="privateRoom">
+     🔒 Maxfiy xona
+    </label>
+
+    <input id="roomPassword" class="field"
+     type="password" placeholder="Parol (kamida 4 belgi)"
+     style="display:none">
+
+    <button class="mainbtn" id="createBtn">
+     XONA YARATISH
+    </button>
+   </div>
+
+   <button class="subbtn" id="backMenu">
+    ⬅️ Orqaga
+   </button>
+
+  </div>
+
  </div>
 </div>
 
@@ -80,55 +225,106 @@ p{font-size:14px;line-height:1.5;color:#c2d6df}
  <div class="card">
   <h1>🐍 O‘YIN TUGADI</h1>
   <p id="finalScore"></p>
-  <button class="mainbtn" id="again">↻ QAYTA O‘YNASH</button>
+  <button class="mainbtn" id="again">
+   ↻ QAYTA O‘YNASH
+  </button>
  </div>
 </div>
 
 <script>
 (()=>{
+"use strict";
+
 const tg=window.Telegram?.WebApp;
 tg?.ready();
 tg?.expand();
 
-const SERVER=location.origin;
-const socket=io(SERVER);
+const socket=io(location.origin);
 const $=id=>document.getElementById(id);
 
-let audio=null,musicOn=true,soundOn=true,musicTimer=null;
-let running=false,score=0,length=5,boostUntil=0,boostHeld=false;
-let name="O‘yinchi",level=1,wasTop=false;
+const WORLD_SIZE=10000;
+const HALF=WORLD_SIZE/2;
+
+let audio=null;
+let musicOn=true;
+let soundOn=true;
+let musicTimer=null;
+
+let running=false;
+let score=0;
+let length=5;
+let boostUntil=0;
+let boostHeld=false;
+let name="O‘yinchi";
+let wasTop=false;
+
 let direction=new THREE.Vector3(1,0,0);
 let wanted=new THREE.Vector3(1,0,0);
-let trail=[],segments=[],foods=[],remote=new Map();
+
+let segments=[];
+let trail=[];
+let foods=[];
+let remote=new Map();
+
+let lastSend=0;
+let lastTime=performance.now();
 
 const scene=new THREE.Scene();
 scene.background=new THREE.Color(0x102b2c);
-scene.fog=new THREE.Fog(0x102b2c,90,160);
+scene.fog=new THREE.Fog(0x102b2c,100,220);
 
-const camera=new THREE.PerspectiveCamera(48,innerWidth/innerHeight,.1,300);
+const camera=new THREE.PerspectiveCamera(
+ 48,innerWidth/innerHeight,.1,1000
+);
 camera.position.set(0,85,30);
 camera.lookAt(0,0,0);
 
-const renderer=new THREE.WebGLRenderer({canvas:$("game"),antialias:true});
+const renderer=new THREE.WebGLRenderer({
+ canvas:$("game"),antialias:true
+});
 renderer.setPixelRatio(Math.min(devicePixelRatio||1,1.7));
 renderer.setSize(innerWidth,innerHeight);
 
-scene.add(new THREE.HemisphereLight(0xc8edff,0x29442f,2));
+scene.add(new THREE.HemisphereLight(
+ 0xc8edff,0x29442f,2
+));
+
 const light=new THREE.DirectionalLight(0xffffff,2);
 light.position.set(-25,45,20);
 scene.add(light);
 
-const SIZE=180;
+// Katta xarita
 const floor=new THREE.Mesh(
- new THREE.PlaneGeometry(SIZE,SIZE),
+ new THREE.PlaneGeometry(WORLD_SIZE,WORLD_SIZE),
  new THREE.MeshStandardMaterial({color:0x183b32})
 );
 floor.rotation.x=-Math.PI/2;
 scene.add(floor);
 
-const grid=new THREE.GridHelper(SIZE,45,0x37634f,0x294d40);
+const grid=new THREE.GridHelper(
+ WORLD_SIZE,100,0x37634f,0x294d40
+);
 grid.position.y=.03;
 scene.add(grid);
+
+// Xarita chegarasi
+const borderMaterial=new THREE.LineBasicMaterial({
+ color:0xff5555
+});
+
+const borderPoints=[
+ new THREE.Vector3(-HALF,1,-HALF),
+ new THREE.Vector3(HALF,1,-HALF),
+ new THREE.Vector3(HALF,1,HALF),
+ new THREE.Vector3(-HALF,1,HALF),
+ new THREE.Vector3(-HALF,1,-HALF)
+];
+
+const border=new THREE.Line(
+ new THREE.BufferGeometry().setFromPoints(borderPoints),
+ borderMaterial
+);
+scene.add(border);
 
 const snakeGroup=new THREE.Group();
 scene.add(snakeGroup);
@@ -136,33 +332,50 @@ scene.add(snakeGroup);
 const foodGroup=new THREE.Group();
 scene.add(foodGroup);
 
-const ballGeo=new THREE.SphereGeometry(.78,16,12);
-const bodyMat=new THREE.MeshStandardMaterial({color:0x35e58b});
-const headMat=new THREE.MeshStandardMaterial({color:0xa6ffd0});
+const ballGeo=new THREE.SphereGeometry(.78,12,10);
 
+const bodyMat=new THREE.MeshStandardMaterial({
+ color:0x35e58b
+});
+
+const headMat=new THREE.MeshStandardMaterial({
+ color:0xa6ffd0
+});
+
+// Ovozlar
 function startAudio(){
- if(!audio)audio=new (window.AudioContext||window.webkitAudioContext)();
+ if(!audio){
+  audio=new (window.AudioContext||window.webkitAudioContext)();
+ }
  if(audio.state==="suspended")audio.resume();
 }
 
 function tone(freq,duration=.15,type="sine",volume=.12){
  if(!soundOn)return;
+
  startAudio();
+
  const osc=audio.createOscillator();
  const gain=audio.createGain();
+
  osc.type=type;
  osc.frequency.value=freq;
+
  gain.gain.setValueAtTime(volume,audio.currentTime);
- gain.gain.exponentialRampToValueAtTime(.001,audio.currentTime+duration);
+ gain.gain.exponentialRampToValueAtTime(
+  .001,audio.currentTime+duration
+ );
+
  osc.connect(gain);
  gain.connect(audio.destination);
+
  osc.start();
  osc.stop(audio.currentTime+duration);
 }
 
 function eatSound(big=false){
- tone(big?850:550,.13,"sine");
- setTimeout(()=>tone(big?1100:720,.12,"sine"),90);
+ tone(big?850:550,.13);
+ setTimeout(()=>tone(big?1100:720,.12),90);
 }
 
 function topSound(){
@@ -174,12 +387,14 @@ function topSound(){
 
 function startMusic(){
  if(!musicOn||musicTimer)return;
+
  startAudio();
- let notes=[196,220,261,220,174,220,261,294];
+
+ const notes=[196,220,261,220,174,220,261,294];
  let i=0;
+
  musicTimer=setInterval(()=>{
-  if(!musicOn)return;
-  tone(notes[i++%notes.length],.35,"triangle",.025);
+  if(musicOn)tone(notes[i++%notes.length],.35,"triangle",.025);
  },450);
 }
 
@@ -190,179 +405,144 @@ function stopMusic(){
 
 $("settingsBtn").onclick=()=>{
  $("settingsPanel").style.display=
- $("settingsPanel").style.display==="block"?"none":"block";
+ $("settingsPanel").style.display==="block"
+ ?"none":"block";
 };
 
 $("musicBtn").onclick=()=>{
  musicOn=!musicOn;
- $("musicBtn").textContent="🎵 Musiqa: "+(musicOn?"ON":"OFF");
- if(musicOn)startMusic();else stopMusic();
+ $("musicBtn").textContent=
+ "🎵 Musiqa: "+(musicOn?"ON":"OFF");
+
+ if(musicOn)startMusic();
+ else stopMusic();
 };
 
 $("soundBtn").onclick=()=>{
  soundOn=!soundOn;
- $("soundBtn").textContent="🔊 Ovoz: "+(soundOn?"ON":"OFF");
+ $("soundBtn").textContent=
+ "🔊 Ovoz: "+(soundOn?"ON":"OFF");
 };
 
-function randomPosition(){
- return {x:(Math.random()-.5)*150,z:(Math.random()-.5)*150};
+// Menyular
+function showPanel(title){
+ $("gameMenu").style.display="none";
+ $("roomPanel").style.display="block";
+ $("panelTitle").textContent=title;
 }
 
-function addFood(data){
- const types={
-  normal:{color:0xff514d,r:.55,value:1},
-  big:{color:0xffc83d,r:.82,value:4},
-  juice:{color:0x42cfff,r:.7,value:0}
- };
- const t=types[data?.type]||types.normal;
- const p=data&&Number.isFinite(data.x)?data:randomPosition();
- const mesh=new THREE.Mesh(
-  new THREE.SphereGeometry(t.r,16,12),
-  new THREE.MeshStandardMaterial({color:t.color,emissive:t.color,emissiveIntensity:.2})
- );
- mesh.position.set(p.x,.8,p.z);
- foodGroup.add(mesh);
- foods.push({id:data?.id||null,type:data?.type||"normal",value:data?.value??t.value,mesh});
+$("showRooms").onclick=()=>{
+ showPanel("🌐 MAVJUD XONALAR");
+ $("createFields").style.display="none";
+ socket.emit("rooms:list");
+};
+
+$("showCreate").onclick=()=>{
+ showPanel("➕ XONA YARATISH");
+ $("roomList").style.display="none";
+ $("refreshRooms").style.display="none";
+ $("createFields").style.display="block";
+};
+
+$("backMenu").onclick=()=>{
+ $("roomPanel").style.display="none";
+ $("gameMenu").style.display="block";
+ $("roomList").style.display="block";
+ $("refreshRooms").style.display="block";
+ $("createFields").style.display="none";
+};
+
+$("privateRoom").onchange=()=>{
+ $("roomPassword").style.display=
+ $("privateRoom").checked?"block":"none";
+};
+
+$("refreshRooms").onclick=()=>{
+ socket.emit("rooms:list");
+ $("roomList").textContent="Yuklanmoqda...";
+};
+
+function getName(){
+ return $("nickname").value.trim()||"O‘yinchi";
 }
 
-function makeLabel(text){
- const canvas=document.createElement("canvas");
- canvas.width=512;canvas.height=128;
- const ctx=canvas.getContext("2d");
- ctx.fillStyle="rgba(3,15,25,.8)";
- ctx.fillRect(10,10,492,108);
- ctx.font="bold 42px Arial";
- ctx.textAlign="center";
- ctx.fillStyle="white";
- ctx.fillText(text,256,78);
- const texture=new THREE.CanvasTexture(canvas);
- const sprite=new THREE.Sprite(new THREE.SpriteMaterial({map:texture,transparent:true}));
- sprite.scale.set(8,2,1);
- return sprite;
-}
+$("quickBtn").onclick=()=>{
+ name=getName();
 
-function makeSnake(){
- segments.forEach(s=>snakeGroup.remove(s));
- segments=[];trail=[];
- for(let i=0;i<length;i++){
-  const mesh=new THREE.Mesh(ballGeo,i?bodyMat:headMat);
-  mesh.position.set(-i*1.15,.85,0);
-  snakeGroup.add(mesh);
-  segments.push(mesh);
-  trail.push(mesh.position.clone());
+ if(!socket.connected){
+  showToast("Serverga ulanish kutilmoqda...");
+  return;
  }
- const label=makeLabel(name);
- label.position.set(0,3.3,0);
- segments[0].add(label);
- direction.set(1,0,0);
- wanted.set(1,0,0);
-}
 
-function grow(n){
- for(let i=0;i<n;i++){
-  const mesh=new THREE.Mesh(ballGeo,bodyMat);
-  mesh.position.copy(segments[segments.length-1].position);
-  snakeGroup.add(mesh);
-  segments.push(mesh);
-  length++;
+ socket.emit("room:quick",{name});
+};
+
+$("createBtn").onclick=()=>{
+ name=getName();
+
+ const isPrivate=$("privateRoom").checked;
+ const password=$("roomPassword").value;
+
+ if(isPrivate&&password.length<4){
+  showToast("Parol kamida 4 ta belgi bo‘lsin");
+  return;
  }
-}
 
-function updateHud(){
- $("score").textContent=score;
- level=Math.floor(score/100)+1;
- $("level").textContent="LEVEL "+level;
-}
+ socket.emit("room:create",{
+  name,
+  roomName:$("roomNameInput").value.trim()||"Yangi xona",
+  isPrivate,
+  password
+ });
+};
 
-function turn(x,z){
- const v=new THREE.Vector3(x,0,z);
- if(v.lengthSq()<.01)return;
- v.normalize();
- if(v.dot(direction)<-.88)return;
- wanted.copy(v);
-}
+$("refreshRooms").onclick=()=>{
+ socket.emit("rooms:list");
+};
 
-function showToast(text){
- $("toast").textContent=text;
-}
+// Xonalar ro‘yxati
+socket.on("rooms:list",rooms=>{
+ const box=$("roomList");
+ box.innerHTML="";
 
-function reset(){
- startAudio();
- score=0;length=5;boostUntil=0;
- makeSnake();updateHud();
- running=true;
- $("startscreen").style.display="none";
- $("dead").style.display="none";
- showToast("🍎 Ovqatlarni yig‘ing!");
- startMusic();
-
- if(socket.connected){
-  socket.emit("player:join",{name});
+ if(!rooms.length){
+  box.textContent="Hozircha ochiq xonalar yo‘q.";
+  return;
  }
-}
 
-function die(){
- if(!running)return;
- running=false;
- $("finalScore").textContent="Ball: "+score;
- $("dead").style.display="flex";
- tone(180,.5,"sawtooth");
-}
+ rooms.forEach(room=>{
+  if(room.isPrivate)return;
 
-function collectFood(){
- const head=segments[0];
- for(let i=foods.length-1;i>=0;i--){
-  const f=foods[i];
-  if(Math.hypot(head.position.x-f.mesh.position.x,head.position.z-f.mesh.position.z)<1.5){
-   if(f.type==="juice"){
-    boostUntil=performance.now()+30000;
-    showToast("🥤 30 soniya tezlik!");
-    tone(900,.3);
-   }else{
-    score+=f.value*10;
-    grow(f.value);
-    eatSound(f.value===4);
-    showToast(f.value===4?"⭐ Maxsus ovqat! +4":"🍎 Ovqat yeyildi! +1");
-   }
-   if(f.id)socket.emit("food:collect",{id:f.id});
-   foodGroup.remove(f.mesh);
-   f.mesh.geometry.dispose();
-   f.mesh.material.dispose();
-   foods.splice(i,1);
-   if(!socket.connected)addFood();
-   updateHud();
-  }
- }
-}
+  const item=document.createElement("div");
+  item.className="room";
 
-function addRemote(p){
- if(!p||!p.id||p.id===socket.id)return;
- let item=remote.get(p.id);
- if(!item){
-  const group=new THREE.Group();
-  scene.add(group);
-  const body=[];
-  for(let i=0;i<5;i++){
-   const m=new THREE.Mesh(ballGeo,bodyMat);
-   group.add(m);body.push(m);
-  }
-  const label=makeLabel(p.name||"O‘yinchi");
-  label.position.y=3;
-  group.add(label);
-  item={group,body,label};
-  remote.set(p.id,item);
- }
- item.group.position.set(p.x||0,0,p.z||0);
- item.label.material.map.dispose();
- item.label.material.map=makeLabel(p.name||"O‘yinchi").material.map;
-}
+  const title=document.createElement("b");
+  title.textContent="🎮 "+room.name;
 
-function updateRemote(p){
- if(!p)return;
- addRemote(p);
- const item=remote.get(p.id);
- if(item)item.group.position.set(p.x||0,0,p.z||0);
-}
+  const count=document.createElement("div");
+  count.textContent=
+   "O‘yinchilar: "+room.count+" / "+room.limit;
+
+  const join=document.createElement("button");
+  join.className="mainbtn";
+  join.textContent="XONAGA KIRISH";
+
+  join.onclick=()=>{
+   name=getName();
+   socket.emit("room:join",{
+    roomId:room.id,
+    name
+   });
+  };
+
+  item.append(title,count,join);
+  box.appendChild(item);
+ });
+});
+
+socket.on("room:error",data=>{
+ showToast(data.message||"Xatolik yuz berdi");
+});
 
 socket.on("connect",()=>{
  showToast("🟢 Serverga ulandi");
@@ -373,60 +553,56 @@ socket.on("disconnect",()=>{
 });
 
 socket.on("room:joined",data=>{
- $("roomcount").textContent=data.players.length+" / 100";
- data.players.forEach(p=>{if(p.id!==socket.id)addRemote(p)});
- foods.forEach(f=>foodGroup.remove(f.mesh));
+ score=0;
+ length=5;
+ boostUntil=0;
+
+ $("roomcount").textContent=
+ data.players.length+" / 100";
+
+ $("roomName").textContent=data.roomName||"Arena";
+
+ $("startscreen").style.display="none";
+ $("dead").style.display="none";
+
+ running=true;
+
+ makeSnake();
+ updateHud();
+
+ foods.forEach(f=>{
+  foodGroup.remove(f.mesh);
+  f.mesh.geometry.dispose();
+  f.mesh.material.dispose();
+ });
  foods=[];
+
  (data.foods||[]).forEach(addFood);
+
+ remote.forEach(item=>scene.remove(item.group));
+ remote.clear();
+
+ data.players.forEach(p=>{
+  if(p.id!==socket.id)addRemote(p);
+ });
+
+ showToast("🐍 O‘yin boshlandi!");
+ startMusic();
+});
+
+socket.on("room:count",data=>{
+ $("roomcount").textContent=
+ data.count+" / "+data.limit;
 });
 
 socket.on("player:joined",p=>addRemote(p));
-socket.on("player:moved",updateRemote);
+
+socket.on("player:moved",p=>updateRemote(p));
+
 socket.on("player:left",p=>{
  const item=remote.get(p.id);
  if(item)scene.remove(item.group);
  remote.delete(p.id);
-});
-
-socket.on("room:count",data=>{
- $("roomcount").textContent=data.count+" / "+data.limit;
-});
-
-socket.on("food:spawned",data=>{
- if(!foods.some(f=>f.id===data.id))addFood(data);
-});
-
-socket.on("food:removed",data=>{
- const i=foods.findIndex(f=>f.id===data.id);
- if(i>=0){
-  foodGroup.remove(foods[i].mesh);
-  foods.splice(i,1);
- }
-});
-
-socket.on("food:collected",data=>{
- if(data.score!==undefined&&running){
-  score=data.score;
-  updateHud();
- }
-});
-
-socket.on("leaderboard",list=>{
- const box=$("ranklist");
- box.innerHTML="";
- const first=list[0];
- const top=first&&first.id===socket.id;
- if(top&&!wasTop)topSound();
- wasTop=top;
- list.slice(0,5).forEach((p,i)=>{
-  const row=document.createElement("div");
-  row.className="rankrow";
-  row.textContent=(i===0?"👑 ":"")+`${i+1}. ${p.name}`;
-  const val=document.createElement("b");
-  val.textContent=p.score;
-  row.appendChild(val);
-  box.appendChild(row);
- });
 });
 
 socket.on("player:died",data=>{
@@ -437,17 +613,287 @@ socket.on("player:died",data=>{
  }
 });
 
+socket.on("player:boost",data=>{
+ boostUntil=data.until;
+ showToast("🥤 Tezlik kuchaydi!");
+});
+
+socket.on("food:spawned",data=>{
+ if(!foods.some(f=>f.id===data.id)){
+  addFood(data);
+ }
+});
+
+socket.on("food:removed",data=>{
+ const i=foods.findIndex(f=>f.id===data.id);
+
+ if(i>=0){
+  foodGroup.remove(foods[i].mesh);
+  foods[i].mesh.geometry.dispose();
+  foods[i].mesh.material.dispose();
+  foods.splice(i,1);
+ }
+});
+
+socket.on("food:collected",data=>{
+ if(data.score!==undefined&&running){
+  score=data.score;
+  length=data.length;
+  updateHud();
+ }
+});
+
+// Ovqat yaratish
+function addFood(data){
+ const types={
+  normal:{color:0xff514d,r:.55,value:1},
+  big:{color:0xffc83d,r:.82,value:4},
+  juice:{color:0x42cfff,r:.7,value:0},
+  drop:{color:0xffa34d,r:.6,value:1}
+ };
+
+ const t=types[data?.type]||types.normal;
+
+ const mesh=new THREE.Mesh(
+  new THREE.SphereGeometry(t.r,10,8),
+  new THREE.MeshStandardMaterial({
+   color:t.color,
+   emissive:t.color,
+   emissiveIntensity:.2
+  })
+ );
+
+ mesh.position.set(data.x,.8,data.z);
+ foodGroup.add(mesh);
+
+ foods.push({
+  id:data.id,
+  type:data.type||"normal",
+  value:data.value??t.value,
+  mesh
+ });
+}
+
+// Ilon nomi
+function makeLabel(text){
+ const canvas=document.createElement("canvas");
+ canvas.width=512;
+ canvas.height=128;
+
+ const ctx=canvas.getContext("2d");
+
+ ctx.fillStyle="rgba(3,15,25,.8)";
+ ctx.fillRect(10,10,492,108);
+
+ ctx.font="bold 42px Arial";
+ ctx.textAlign="center";
+ ctx.fillStyle="white";
+ ctx.fillText(text,256,78);
+
+ const texture=new THREE.CanvasTexture(canvas);
+
+ const sprite=new THREE.Sprite(
+  new THREE.SpriteMaterial({
+   map:texture,
+   transparent:true
+  })
+ );
+
+ sprite.scale.set(8,2,1);
+ return sprite;
+}
+
+// Ilon yaratish
+function makeSnake(){
+ segments.forEach(s=>snakeGroup.remove(s));
+
+ segments=[];
+ trail=[];
+
+ for(let i=0;i<length;i++){
+  const mesh=new THREE.Mesh(
+   ballGeo,i?bodyMat:headMat
+  );
+
+  mesh.position.set(-i*1.15,.85,0);
+
+  snakeGroup.add(mesh);
+  segments.push(mesh);
+  trail.push(mesh.position.clone());
+ }
+
+ const label=makeLabel(name);
+ label.position.set(0,3.3,0);
+ segments[0].add(label);
+
+ direction.set(1,0,0);
+ wanted.set(1,0,0);
+}
+
+function grow(n){
+ for(let i=0;i<n;i++){
+  const mesh=new THREE.Mesh(ballGeo,bodyMat);
+
+  mesh.position.copy(
+   segments[segments.length-1].position
+  );
+
+  snakeGroup.add(mesh);
+  segments.push(mesh);
+  length++;
+ }
+}
+
+function updateHud(){
+ $("score").textContent=score;
+
+ const level=Math.floor(score/100)+1;
+ $("level").textContent="LEVEL "+level;
+}
+
+function turn(x,z){
+ const v=new THREE.Vector3(x,0,z);
+
+ if(v.lengthSq()<.01)return;
+
+ v.normalize();
+
+ if(v.dot(direction)<-.88)return;
+
+ wanted.copy(v);
+}
+
+function showToast(text){
+ $("toast").textContent=text;
+}
+
+// Ovqat yeyish
+function collectFood(){
+ const head=segments[0];
+
+ for(let i=foods.length-1;i>=0;i--){
+  const f=foods[i];
+
+  const distance=Math.hypot(
+   head.position.x-f.mesh.position.x,
+   head.position.z-f.mesh.position.z
+  );
+
+  if(distance<1.5){
+   if(f.type==="juice"){
+    boostUntil=performance.now()+30000;
+    showToast("🥤 30 soniya tezlik!");
+    tone(900,.3);
+   }else{
+    score+=f.value*10;
+    grow(f.value);
+    eatSound(f.value===4);
+    showToast(f.value===4?"⭐ +4":"🍎 +1");
+   }
+
+   if(f.id){
+    socket.emit("food:collect",{id:f.id});
+   }
+
+   foodGroup.remove(f.mesh);
+   f.mesh.geometry.dispose();
+   f.mesh.material.dispose();
+
+   foods.splice(i,1);
+   updateHud();
+  }
+ }
+}
+
+// Boshqa o‘yinchilar
+function addRemote(p){
+ if(!p||!p.id||p.id===socket.id)return;
+
+ let item=remote.get(p.id);
+
+ if(!item){
+  const group=new THREE.Group();
+  scene.add(group);
+
+  const body=[];
+
+  for(let i=0;i<5;i++){
+   const mesh=new THREE.Mesh(ballGeo,bodyMat);
+   group.add(mesh);
+   body.push(mesh);
+  }
+
+  const label=makeLabel(p.name||"O‘yinchi");
+  label.position.y=3;
+  group.add(label);
+
+  item={group,body,label};
+  remote.set(p.id,item);
+ }
+
+ item.group.position.set(p.x,0,p.z);
+}
+
+function updateRemote(p){
+ if(!p)return;
+
+ addRemote(p);
+
+ const item=remote.get(p.id);
+
+ if(item){
+  item.group.position.set(p.x,0,p.z);
+ }
+}
+
+// TOP 5
+socket.on("leaderboard",list=>{
+ const box=$("ranklist");
+ box.innerHTML="";
+
+ const first=list[0];
+ const top=first&&first.id===socket.id;
+
+ if(top&&!wasTop)topSound();
+ wasTop=top;
+
+ list.slice(0,5).forEach((p,i)=>{
+  const row=document.createElement("div");
+  row.className="rankrow";
+
+  row.textContent=
+   (i===0?"👑 ":"")+(i+1)+". "+p.name;
+
+  const val=document.createElement("b");
+  val.textContent=p.score;
+
+  row.appendChild(val);
+  box.appendChild(row);
+ });
+});
+
 // Joystick
-const joy=$("joystick"),stick=$("stick");
+const joy=$("joystick");
+const stick=$("stick");
+
 let joyId=null;
 
 function joyMove(e){
  const r=joy.getBoundingClientRect();
+
  let x=e.clientX-(r.left+r.width/2);
  let y=e.clientY-(r.top+r.height/2);
- const d=Math.hypot(x,y),max=38;
- if(d>max){x=x/d*max;y=y/d*max}
+
+ const d=Math.hypot(x,y);
+ const max=38;
+
+ if(d>max){
+  x=x/d*max;
+  y=y/d*max;
+ }
+
  stick.style.transform=`translate(${x}px,${y}px)`;
+
  if(d>7)turn(x,y);
 }
 
@@ -456,25 +902,32 @@ joy.addEventListener("pointerdown",e=>{
  joy.setPointerCapture(joyId);
  joyMove(e);
 });
+
 joy.addEventListener("pointermove",e=>{
  if(e.pointerId===joyId)joyMove(e);
 });
+
 function joyUp(){
  joyId=null;
  stick.style.transform="translate(0,0)";
 }
+
 joy.addEventListener("pointerup",joyUp);
 joy.addEventListener("pointercancel",joyUp);
 
-// Boost
+// Tezlik tugmasi
 $("boost").addEventListener("pointerdown",e=>{
- e.preventDefault();boostHeld=true;
-});
-["pointerup","pointercancel","pointerleave"].forEach(ev=>{
- $("boost").addEventListener(ev,()=>boostHeld=false);
+ e.preventDefault();
+ boostHeld=true;
 });
 
-// Keyboard
+["pointerup","pointercancel","pointerleave"].forEach(ev=>{
+ $("boost").addEventListener(ev,()=>{
+  boostHeld=false;
+ });
+});
+
+// Klaviatura
 addEventListener("keydown",e=>{
  if(e.key==="ArrowUp"||e.key==="w")turn(0,-1);
  if(e.key==="ArrowDown"||e.key==="s")turn(0,1);
@@ -482,103 +935,82 @@ addEventListener("keydown",e=>{
  if(e.key==="ArrowRight"||e.key==="d")turn(1,0);
  if(e.code==="Space")boostHeld=true;
 });
+
 addEventListener("keyup",e=>{
  if(e.code==="Space")boostHeld=false;
 });
 
-// Mikrofon interfeysi
-let micStream=null,micOn=false,speakerOn=true;
+// O‘yin tugashi
+function die(){
+ if(!running)return;
 
-$("micBtn").onclick=async()=>{
- try{
-  if(!micOn){
-   micStream=await navigator.mediaDevices.getUserMedia({audio:true});
-   micOn=true;
-   $("micBtn").textContent="🎤 Mikrofon ON";
-   showToast("🎤 Mikrofon yoqildi");
-  }else{
-   micStream?.getTracks().forEach(t=>t.stop());
-   micStream=null;micOn=false;
-   $("micBtn").textContent="🎤 Mikrofon";
-   showToast("Mikrofon o‘chirildi");
-  }
- }catch(e){
-  showToast("Mikrofon ruxsati berilmadi");
- }
-};
+ running=false;
 
-$("speakerBtn").onclick=()=>{
- speakerOn=!speakerOn;
- $("speakerBtn").textContent=speakerOn?"🔊 Karnay":"🔇 Karnay";
- showToast(speakerOn?"Karnay yoqildi":"Karnay o‘chirildi");
-};
+ socket.emit("player:die");
 
-let lastSend=0,lastTime=performance.now();
+ $("finalScore").textContent="Ball: "+score;
+ $("dead").style.display="flex";
 
+ tone(180,.5,"sawtooth");
+}
+
+function reset(){
+ socket.emit("room:quick",{name});
+}
+
+// Animatsiya
 function animate(now){
  requestAnimationFrame(animate);
+
  const dt=Math.min((now-lastTime)/1000,.04);
  lastTime=now;
 
- if(running){
-  const boosted=now<boostUntil||boostHeld;
+ if(running&&segments.length){
+  const boosted=
+   now<boostUntil||boostHeld;
+
   const speed=boosted?13:7.2;
+
   const a=Math.atan2(wanted.z,wanted.x);
   const b=Math.atan2(direction.z,direction.x);
-  let diff=Math.atan2(Math.sin(a-b),Math.cos(a-b));
-  const angle=b+Math.max(-2.8*dt,Math.min(2.8*dt,diff));
-  direction.set(Math.cos(angle),0,Math.sin(angle));
+
+  let diff=Math.atan2(
+   Math.sin(a-b),Math.cos(a-b)
+  );
+
+  const angle=b+Math.max(
+   -2.8*dt,Math.min(2.8*dt,diff)
+  );
+
+  direction.set(
+   Math.cos(angle),0,Math.sin(angle)
+  );
 
   const head=segments[0];
-  head.position.addScaledVector(direction,speed*dt);
+
+  head.position.addScaledVector(
+   direction,speed*dt
+  );
+
   head.rotation.y=-angle;
 
   trail.unshift(head.position.clone());
+
   for(let i=1;i<segments.length;i++){
    const target=trail[Math.min(i*8,trail.length-1)];
-   if(target)segments[i].position.lerp(target,Math.min(1,dt*18));
-  }
-  if(trail.length>segments.length*8+40)trail.length=segments.length*8+40;
 
-  if(Math.abs(head.position.x)>SIZE/2-2||
-     Math.abs(head.position.z)>SIZE/2-2){
-   die();
-  }else{
-   collectFood();
+   if(target){
+    segments[i].position.lerp(
+     target,Math.min(1,dt*18)
+    );
+   }
   }
 
-  if(socket.connected&&now-lastSend>60){
-   socket.emit("player:move",{
-    x:head.position.x,z:head.position.z,
-    angle:Math.atan2(direction.z,direction.x)
-   });
-   lastSend=now;
+  if(trail.length>segments.length*8+40){
+   trail.length=segments.length*8+40;
   }
 
-  camera.position.set(head.position.x,85,head.position.z+30);
-  camera.lookAt(head.position.x,0,head.position.z);
- }
- renderer.render(scene,camera);
-}
-
-$("start").onclick=()=>{
- name=$("nickname").value.trim()||"O‘yinchi";
- reset();
-};
-$("again").onclick=reset;
-
-addEventListener("resize",()=>{
- camera.aspect=innerWidth/innerHeight;
- camera.updateProjectionMatrix();
- renderer.setSize(innerWidth,innerHeight);
-});
-
-for(let i=0;i<100;i++)addFood();
-makeSnake();
-updateHud();
-requestAnimationFrame(animate);
-})();
-</script>
-</body>
- </html>
+  if(
+   Math.abs(head.position.x)>HALF-2||
+   Math.abs(head.position.z)>HALF-2
  
