@@ -3,11 +3,6 @@
 
 const { Pool } = require("pg");
 
-// ============================================================
-// SNAKE ARENA — DATABASE
-// PostgreSQL | Node.js 20+
-// ============================================================
-
 const OWNER_USERNAME = "dasturchi_qj";
 
 if (!process.env.DATABASE_URL) {
@@ -25,19 +20,24 @@ const pool = new Pool({
 });
 
 pool.on("error", (error) => {
-  console.error("PostgreSQL ulanish xatosi:", error);
+  console.error("PostgreSQL xatosi:", error);
 });
 
-// ============================================================
 // YORDAMCHI FUNKSIYALAR
-// ============================================================
 
 function normalizeUsername(username) {
-  return String(username || "").replace(/^@/, "").trim().toLowerCase();
+  return String(username || "")
+    .replace(/^@/, "")
+    .trim()
+    .toLowerCase();
 }
 
 function isOwner(player) {
   return normalizeUsername(player?.username) === OWNER_USERNAME;
+}
+
+function safeText(value, maxLength = 500) {
+  return String(value ?? "").trim().slice(0, maxLength);
 }
 
 function safeNumber(value, min = 0, max = Number.MAX_SAFE_INTEGER) {
@@ -48,10 +48,6 @@ function safeNumber(value, min = 0, max = Number.MAX_SAFE_INTEGER) {
   }
 
   return number;
-}
-
-function safeText(value, maxLength = 500) {
-  return String(value ?? "").trim().slice(0, maxLength);
 }
 
 function requireId(id) {
@@ -89,9 +85,7 @@ async function addHistory(client, playerId, currency, amount, reason) {
   );
 }
 
-// ============================================================
-// DATABASE INITIALIZATION
-// ============================================================
+// DATABASE JADVALLARI
 
 async function initDatabase() {
   await pool.query(`
@@ -103,9 +97,9 @@ async function initDatabase() {
       telegram_photo TEXT NOT NULL DEFAULT '',
       nickname TEXT NOT NULL DEFAULT '',
       avatar TEXT NOT NULL DEFAULT '',
-      coins BIGINT NOT NULL DEFAULT 0 CHECK (coins >= 0),
-      diamonds BIGINT NOT NULL DEFAULT 0 CHECK (diamonds >= 0),
-      xp BIGINT NOT NULL DEFAULT 0 CHECK (xp >= 0),
+      coins BIGINT NOT NULL DEFAULT 0,
+      diamonds BIGINT NOT NULL DEFAULT 0,
+      xp BIGINT NOT NULL DEFAULT 0,
       level INTEGER NOT NULL DEFAULT 1,
       games BIGINT NOT NULL DEFAULT 0,
       wins BIGINT NOT NULL DEFAULT 0,
@@ -118,23 +112,23 @@ async function initDatabase() {
     );
 
     CREATE TABLE IF NOT EXISTS player_skins (
-      player_id BIGINT NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+      player_id BIGINT REFERENCES players(id) ON DELETE CASCADE,
       skin_id TEXT NOT NULL,
-      unlocked_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      unlocked_at TIMESTAMPTZ DEFAULT NOW(),
       PRIMARY KEY (player_id, skin_id)
     );
 
     CREATE TABLE IF NOT EXISTS player_frames (
-      player_id BIGINT NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+      player_id BIGINT REFERENCES players(id) ON DELETE CASCADE,
       frame_id TEXT NOT NULL,
-      unlocked_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      unlocked_at TIMESTAMPTZ DEFAULT NOW(),
       PRIMARY KEY (player_id, frame_id)
     );
 
     CREATE TABLE IF NOT EXISTS player_achievements (
-      player_id BIGINT NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+      player_id BIGINT REFERENCES players(id) ON DELETE CASCADE,
       achievement_id TEXT NOT NULL,
-      unlocked_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      unlocked_at TIMESTAMPTZ DEFAULT NOW(),
       PRIMARY KEY (player_id, achievement_id)
     );
 
@@ -142,70 +136,67 @@ async function initDatabase() {
       id TEXT PRIMARY KEY,
       name TEXT NOT NULL,
       description TEXT NOT NULL DEFAULT '',
-      item_type TEXT NOT NULL CHECK (item_type IN ('skin', 'frame')),
-      currency TEXT NOT NULL CHECK (currency IN ('coins', 'diamonds')),
-      price BIGINT NOT NULL CHECK (price >= 0),
+      item_type TEXT NOT NULL,
+      currency TEXT NOT NULL,
+      price BIGINT NOT NULL DEFAULT 0,
       image_url TEXT NOT NULL DEFAULT '',
       active BOOLEAN NOT NULL DEFAULT TRUE,
-      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      created_at TIMESTAMPTZ DEFAULT NOW()
     );
 
     CREATE TABLE IF NOT EXISTS currency_history (
       id BIGSERIAL PRIMARY KEY,
-      player_id BIGINT NOT NULL REFERENCES players(id) ON DELETE CASCADE,
-      currency TEXT NOT NULL CHECK (currency IN ('coins', 'diamonds')),
+      player_id BIGINT REFERENCES players(id) ON DELETE CASCADE,
+      currency TEXT NOT NULL,
       amount BIGINT NOT NULL,
       reason TEXT NOT NULL,
-      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      created_at TIMESTAMPTZ DEFAULT NOW()
     );
 
     CREATE TABLE IF NOT EXISTS game_results (
       id BIGSERIAL PRIMARY KEY,
-      player_id BIGINT NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+      player_id BIGINT REFERENCES players(id) ON DELETE CASCADE,
       room_id TEXT NOT NULL DEFAULT '',
       placement INTEGER NOT NULL DEFAULT 0,
       score BIGINT NOT NULL DEFAULT 0,
       snake_length BIGINT NOT NULL DEFAULT 0,
       coins_earned BIGINT NOT NULL DEFAULT 0,
       diamonds_earned BIGINT NOT NULL DEFAULT 0,
-      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      created_at TIMESTAMPTZ DEFAULT NOW()
     );
 
     CREATE TABLE IF NOT EXISTS friendships (
       id BIGSERIAL PRIMARY KEY,
-      requester_id BIGINT NOT NULL REFERENCES players(id) ON DELETE CASCADE,
-      addressee_id BIGINT NOT NULL REFERENCES players(id) ON DELETE CASCADE,
-      status TEXT NOT NULL DEFAULT 'pending'
-        CHECK (status IN ('pending', 'accepted', 'rejected')),
-      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-      CHECK (requester_id <> addressee_id),
+      requester_id BIGINT REFERENCES players(id) ON DELETE CASCADE,
+      addressee_id BIGINT REFERENCES players(id) ON DELETE CASCADE,
+      status TEXT NOT NULL DEFAULT 'pending',
+      created_at TIMESTAMPTZ DEFAULT NOW(),
+      updated_at TIMESTAMPTZ DEFAULT NOW(),
       UNIQUE (requester_id, addressee_id)
     );
 
     CREATE TABLE IF NOT EXISTS private_messages (
       id BIGSERIAL PRIMARY KEY,
-      sender_id BIGINT NOT NULL REFERENCES players(id) ON DELETE CASCADE,
-      receiver_id BIGINT NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+      sender_id BIGINT REFERENCES players(id) ON DELETE CASCADE,
+      receiver_id BIGINT REFERENCES players(id) ON DELETE CASCADE,
       message TEXT NOT NULL,
-      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-      read_at TIMESTAMPTZ,
-      CHECK (sender_id <> receiver_id)
+      created_at TIMESTAMPTZ DEFAULT NOW(),
+      read_at TIMESTAMPTZ
     );
 
     CREATE TABLE IF NOT EXISTS global_messages (
       id BIGSERIAL PRIMARY KEY,
-      player_id BIGINT NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+      player_id BIGINT REFERENCES players(id) ON DELETE CASCADE,
       message TEXT NOT NULL,
-      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      created_at TIMESTAMPTZ DEFAULT NOW()
     );
 
     CREATE TABLE IF NOT EXISTS room_messages (
       id BIGSERIAL PRIMARY KEY,
       room_id TEXT NOT NULL,
-      player_id BIGINT NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+      player_id BIGINT REFERENCES players(id) ON DELETE CASCADE,
       message TEXT NOT NULL,
-      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      created_at TIMESTAMPTZ DEFAULT NOW()
     );
 
     CREATE TABLE IF NOT EXISTS player_settings (
@@ -220,38 +211,31 @@ async function initDatabase() {
       music_volume REAL NOT NULL DEFAULT 0.5,
       sound_enabled BOOLEAN NOT NULL DEFAULT TRUE,
       sound_volume REAL NOT NULL DEFAULT 0.7,
-      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      updated_at TIMESTAMPTZ DEFAULT NOW()
     );
 
     CREATE TABLE IF NOT EXISTS notifications (
       id BIGSERIAL PRIMARY KEY,
-      player_id BIGINT NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+      player_id BIGINT REFERENCES players(id) ON DELETE CASCADE,
       type TEXT NOT NULL,
       title TEXT NOT NULL,
       body TEXT NOT NULL DEFAULT '',
       data JSONB NOT NULL DEFAULT '{}'::jsonb,
       is_read BOOLEAN NOT NULL DEFAULT FALSE,
-      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      created_at TIMESTAMPTZ DEFAULT NOW()
     );
 
     CREATE TABLE IF NOT EXISTS room_invites (
       id BIGSERIAL PRIMARY KEY,
-      sender_id BIGINT NOT NULL REFERENCES players(id) ON DELETE CASCADE,
-      receiver_id BIGINT NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+      sender_id BIGINT REFERENCES players(id) ON DELETE CASCADE,
+      receiver_id BIGINT REFERENCES players(id) ON DELETE CASCADE,
       room_id TEXT NOT NULL,
-      status TEXT NOT NULL DEFAULT 'pending'
-        CHECK (status IN ('pending', 'accepted', 'rejected')),
-      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      status TEXT NOT NULL DEFAULT 'pending',
+      created_at TIMESTAMPTZ DEFAULT NOW()
     );
-
-    CREATE INDEX IF NOT EXISTS idx_players_wins
-      ON players(wins DESC, score DESC);
 
     CREATE INDEX IF NOT EXISTS idx_players_score
       ON players(score DESC);
-
-    CREATE INDEX IF NOT EXISTS idx_currency_history_player
-      ON currency_history(player_id, created_at DESC);
 
     CREATE INDEX IF NOT EXISTS idx_game_results_player
       ON game_results(player_id, created_at DESC);
@@ -259,54 +243,17 @@ async function initDatabase() {
     CREATE INDEX IF NOT EXISTS idx_global_messages_date
       ON global_messages(created_at DESC);
 
-    CREATE INDEX IF NOT EXISTS idx_room_messages_room
-      ON room_messages(room_id, created_at DESC);
-
-    CREATE INDEX IF NOT EXISTS idx_private_messages_pair
-      ON private_messages(sender_id, receiver_id, created_at DESC);
-
-    CREATE INDEX IF NOT EXISTS idx_friendships_requester
-      ON friendships(requester_id, status);
-
-    CREATE INDEX IF NOT EXISTS idx_friendships_addressee
-      ON friendships(addressee_id, status);
-
     CREATE INDEX IF NOT EXISTS idx_notifications_player
       ON notifications(player_id, created_at DESC);
   `);
 
-  // Eski bazalarga yangi ustunlarni xavfsiz qo'shish.
-  await pool.query(`
-    ALTER TABLE players
-      ADD COLUMN IF NOT EXISTS first_name TEXT NOT NULL DEFAULT '',
-      ADD COLUMN IF NOT EXISTS last_name TEXT NOT NULL DEFAULT '',
-      ADD COLUMN IF NOT EXISTS telegram_photo TEXT NOT NULL DEFAULT '',
-      ADD COLUMN IF NOT EXISTS avatar TEXT NOT NULL DEFAULT '',
-      ADD COLUMN IF NOT EXISTS nickname TEXT NOT NULL DEFAULT '',
-      ADD COLUMN IF NOT EXISTS diamonds BIGINT NOT NULL DEFAULT 0,
-      ADD COLUMN IF NOT EXISTS best_length BIGINT NOT NULL DEFAULT 0,
-      ADD COLUMN IF NOT EXISTS selected_frame TEXT NOT NULL DEFAULT 'default';
-
-    ALTER TABLE players
-      ALTER COLUMN username SET DEFAULT '';
-
-    ALTER TABLE players
-      ALTER COLUMN nickname SET DEFAULT '';
-  `);
-
-  console.log("Snake Arena: PostgreSQL bazasi tayyor.");
+  console.log("Snake Arena: ma'lumotlar bazasi tayyor.");
 }
 
-// ============================================================
-// PLAYER CREATE / GET
-// ============================================================
+// O'YINCHI MA'LUMOTLARI
 
 async function getPlayer(id, username = "", profile = {}) {
   const playerId = requireId(id);
-  const user = safeText(username, 64);
-  const firstName = safeText(profile.first_name, 100);
-  const lastName = safeText(profile.last_name, 100);
-  const photo = safeText(profile.photo_url, 1000);
 
   const result = await pool.query(
     `INSERT INTO players
@@ -314,48 +261,40 @@ async function getPlayer(id, username = "", profile = {}) {
      VALUES ($1, $2, $3, $4, $5, $6)
      ON CONFLICT (id)
      DO UPDATE SET
-       username = CASE
-         WHEN EXCLUDED.username <> '' THEN EXCLUDED.username
-         ELSE players.username
-       END,
-       first_name = CASE
-         WHEN EXCLUDED.first_name <> '' THEN EXCLUDED.first_name
-         ELSE players.first_name
-       END,
-       last_name = CASE
-         WHEN EXCLUDED.last_name <> '' THEN EXCLUDED.last_name
-         ELSE players.last_name
-       END,
-       telegram_photo = CASE
-         WHEN EXCLUDED.telegram_photo <> '' THEN EXCLUDED.telegram_photo
-         ELSE players.telegram_photo
-       END,
-       nickname = CASE
-         WHEN players.nickname = '' THEN EXCLUDED.nickname
-         ELSE players.nickname
-       END,
+       username = CASE WHEN EXCLUDED.username <> ''
+         THEN EXCLUDED.username ELSE players.username END,
+       first_name = CASE WHEN EXCLUDED.first_name <> ''
+         THEN EXCLUDED.first_name ELSE players.first_name END,
+       last_name = CASE WHEN EXCLUDED.last_name <> ''
+         THEN EXCLUDED.last_name ELSE players.last_name END,
+       telegram_photo = CASE WHEN EXCLUDED.telegram_photo <> ''
+         THEN EXCLUDED.telegram_photo ELSE players.telegram_photo END,
        updated_at = NOW()
      RETURNING *`,
-    [playerId, user, firstName, lastName, photo, firstName || user || "O'yinchi"]
+    [
+      playerId,
+      safeText(username, 64),
+      safeText(profile.first_name, 100),
+      safeText(profile.last_name, 100),
+      safeText(profile.photo_url, 1000),
+      safeText(profile.first_name || username || "O'yinchi", 100)
+    ]
   );
 
   await Promise.all([
     pool.query(
       `INSERT INTO player_skins (player_id, skin_id)
-       VALUES ($1, 'default')
-       ON CONFLICT DO NOTHING`,
+       VALUES ($1, 'default') ON CONFLICT DO NOTHING`,
       [playerId]
     ),
     pool.query(
       `INSERT INTO player_frames (player_id, frame_id)
-       VALUES ($1, 'default')
-       ON CONFLICT DO NOTHING`,
+       VALUES ($1, 'default') ON CONFLICT DO NOTHING`,
       [playerId]
     ),
     pool.query(
       `INSERT INTO player_settings (player_id)
-       VALUES ($1)
-       ON CONFLICT DO NOTHING`,
+       VALUES ($1) ON CONFLICT DO NOTHING`,
       [playerId]
     )
   ]);
@@ -363,41 +302,31 @@ async function getPlayer(id, username = "", profile = {}) {
   return result.rows[0];
 }
 
-// ============================================================
-// PROFILE
-// ============================================================
+// PROFIL
 
 async function getProfile(id) {
   const playerId = requireId(id);
-
   const result = await pool.query(
-    `SELECT * FROM players WHERE id = $1`,
+    "SELECT * FROM players WHERE id = $1",
     [playerId]
   );
 
-  if (!result.rows.length) return null;
+  if (!result.rows[0]) return null;
 
   const player = result.rows[0];
 
-  const [
-    skins,
-    frames,
-    achievements,
-    settings
-  ] = await Promise.all([
+  const [skins, frames, achievements, settings] = await Promise.all([
     getSkins(playerId),
     getFrames(playerId),
     getAchievements(playerId),
     getSettings(playerId)
   ]);
 
-  const owner = isOwner(player);
-
   return {
     ...player,
-    owner,
-    coins: owner ? "UNLIMITED" : player.coins,
-    diamonds: owner ? "UNLIMITED" : player.diamonds,
+    isOwner: isOwner(player),
+    coins: isOwner(player) ? "UNLIMITED" : Number(player.coins),
+    diamonds: isOwner(player) ? "UNLIMITED" : Number(player.diamonds),
     skins,
     frames,
     achievements,
@@ -407,19 +336,16 @@ async function getProfile(id) {
 
 async function getPublicProfile(id) {
   const playerId = requireId(id);
-
   const result = await pool.query(
-    `SELECT
-       id, username, first_name, last_name, nickname,
-       avatar, telegram_photo, level, xp, games, wins,
-       score, best_length, selected_skin, selected_frame,
-       created_at
-     FROM players
-     WHERE id = $1`,
+    `SELECT id, username, first_name, last_name, nickname,
+      avatar, telegram_photo, level, xp, games, wins,
+      score, best_length, selected_skin, selected_frame,
+      created_at
+     FROM players WHERE id = $1`,
     [playerId]
   );
 
-  if (!result.rows.length) return null;
+  if (!result.rows[0]) return null;
 
   const player = result.rows[0];
 
@@ -431,33 +357,33 @@ async function getPublicProfile(id) {
   return { ...player, frames, achievements };
 }
 
-// ============================================================
-// CURRENCY: KOIN
-// ============================================================
+// KOIN
 
 async function addCoins(id, amount, reason = "game_reward") {
   const playerId = requireId(id);
   const value = safeNumber(amount, 1);
 
   return transaction(async (client) => {
-    const check = await client.query(
-      "SELECT username FROM players WHERE id = $1 FOR UPDATE",
+    const player = await client.query(
+      "SELECT * FROM players WHERE id = $1 FOR UPDATE",
       [playerId]
     );
 
-    if (!check.rows.length) return null;
-    if (isOwner(check.rows[0])) return { owner: true };
+    if (!player.rows[0]) throw new Error("O'yinchi topilmadi.");
+
+    if (isOwner(player.rows[0])) {
+      return { owner: true, balance: "UNLIMITED" };
+    }
 
     const result = await client.query(
-      `UPDATE players
-       SET coins = coins + $2, updated_at = NOW()
-       WHERE id = $1
-       RETURNING coins`,
+      `UPDATE players SET coins = coins + $2,
+       updated_at = NOW() WHERE id = $1 RETURNING coins`,
       [playerId, value]
     );
 
     await addHistory(client, playerId, "coins", value, reason);
-    return result.rows[0];
+
+    return { balance: Number(result.rows[0].coins) };
   });
 }
 
@@ -466,56 +392,62 @@ async function spendCoins(id, amount, reason = "shop_purchase") {
   const value = safeNumber(amount, 1);
 
   return transaction(async (client) => {
-    const check = await client.query(
-      "SELECT username FROM players WHERE id = $1 FOR UPDATE",
+    const player = await client.query(
+      "SELECT * FROM players WHERE id = $1 FOR UPDATE",
       [playerId]
     );
 
-    if (!check.rows.length) return null;
-    if (isOwner(check.rows[0])) return { owner: true };
+    if (!player.rows[0]) throw new Error("O'yinchi topilmadi.");
+
+    if (isOwner(player.rows[0])) {
+      return { owner: true, balance: "UNLIMITED" };
+    }
 
     const result = await client.query(
-      `UPDATE players
-       SET coins = coins - $2, updated_at = NOW()
+      `UPDATE players SET coins = coins - $2,
+       updated_at = NOW()
        WHERE id = $1 AND coins >= $2
        RETURNING coins`,
       [playerId, value]
     );
 
-    if (!result.rows.length) return null;
+    if (!result.rows[0]) {
+      throw new Error("Koin yetarli emas.");
+    }
 
     await addHistory(client, playerId, "coins", -value, reason);
-    return result.rows[0];
+
+    return { balance: Number(result.rows[0].coins) };
   });
 }
 
-// ============================================================
-// CURRENCY: DIAMONDS
-// ============================================================
+// ALMAZ
 
 async function addDiamonds(id, amount, reason = "game_reward") {
   const playerId = requireId(id);
   const value = safeNumber(amount, 1);
 
   return transaction(async (client) => {
-    const check = await client.query(
-      "SELECT username FROM players WHERE id = $1 FOR UPDATE",
+    const player = await client.query(
+      "SELECT * FROM players WHERE id = $1 FOR UPDATE",
       [playerId]
     );
 
-    if (!check.rows.length) return null;
-    if (isOwner(check.rows[0])) return { owner: true };
+    if (!player.rows[0]) throw new Error("O'yinchi topilmadi.");
+
+    if (isOwner(player.rows[0])) {
+      return { owner: true, balance: "UNLIMITED" };
+    }
 
     const result = await client.query(
-      `UPDATE players
-       SET diamonds = diamonds + $2, updated_at = NOW()
-       WHERE id = $1
-       RETURNING diamonds`,
+      `UPDATE players SET diamonds = diamonds + $2,
+       updated_at = NOW() WHERE id = $1 RETURNING diamonds`,
       [playerId, value]
     );
 
     await addHistory(client, playerId, "diamonds", value, reason);
-    return result.rows[0];
+
+    return { balance: Number(result.rows[0].diamonds) };
   });
 }
 
@@ -524,52 +456,56 @@ async function spendDiamonds(id, amount, reason = "shop_purchase") {
   const value = safeNumber(amount, 1);
 
   return transaction(async (client) => {
-    const check = await client.query(
-      "SELECT username FROM players WHERE id = $1 FOR UPDATE",
+    const player = await client.query(
+      "SELECT * FROM players WHERE id = $1 FOR UPDATE",
       [playerId]
     );
 
-    if (!check.rows.length) return null;
-    if (isOwner(check.rows[0])) return { owner: true };
+    if (!player.rows[0]) throw new Error("O'yinchi topilmadi.");
+
+    if (isOwner(player.rows[0])) {
+      return { owner: true, balance: "UNLIMITED" };
+    }
 
     const result = await client.query(
-      `UPDATE players
-       SET diamonds = diamonds - $2, updated_at = NOW()
+      `UPDATE players SET diamonds = diamonds - $2,
+       updated_at = NOW()
        WHERE id = $1 AND diamonds >= $2
        RETURNING diamonds`,
       [playerId, value]
     );
 
-    if (!result.rows.length) return null;
+    if (!result.rows[0]) {
+      throw new Error("Almaz yetarli emas.");
+    }
 
     await addHistory(client, playerId, "diamonds", -value, reason);
-    return result.rows[0];
+
+    return { balance: Number(result.rows[0].diamonds) };
   });
 }
 
+// VALYUTA TARIXI
+
 async function getCurrencyHistory(id, limit = 50) {
   const playerId = requireId(id);
-  const safeLimit = safeNumber(limit, 1, 100);
+  const count = safeNumber(limit, 1, 200);
 
   const result = await pool.query(
-    `SELECT currency, amount, reason, created_at
-     FROM currency_history
+    `SELECT * FROM currency_history
      WHERE player_id = $1
-     ORDER BY created_at DESC
-     LIMIT $2`,
-    [playerId, safeLimit]
+     ORDER BY created_at DESC LIMIT $2`,
+    [playerId, count]
   );
 
   return result.rows;
 }
 
-// ============================================================
-// XP AND LEVEL
-// ============================================================
+// XP VA DARAJA
 
 function calculateLevel(xp) {
-  // Har 1000 XP uchun bitta yangi daraja.
-  return Math.floor(Math.max(0, Number(xp)) / 1000) + 1;
+  const value = Math.max(0, Number(xp) || 0);
+  return Math.floor(Math.sqrt(value / 100)) + 1;
 }
 
 async function addXP(id, amount) {
@@ -579,94 +515,100 @@ async function addXP(id, amount) {
   const result = await pool.query(
     `UPDATE players
      SET xp = xp + $2,
-         level = FLOOR((xp + $2) / 1000.0) + 1,
+         level = FLOOR(SQRT((xp + $2)::numeric / 100)) + 1,
          updated_at = NOW()
      WHERE id = $1
      RETURNING xp, level`,
     [playerId, value]
   );
 
-  return result.rows[0] || null;
+  if (!result.rows[0]) throw new Error("O'yinchi topilmadi.");
+
+  return result.rows[0];
 }
 
-// ============================================================
-// GAME RESULTS
-// ============================================================
+// O'YIN NATIJALARI
 
 async function recordGame(id, won, score, length = 0, details = {}) {
   const playerId = requireId(id);
-  const safeScore = safeNumber(Math.floor(Number(score) || 0));
-  const safeLength = safeNumber(Math.floor(Number(length) || 0));
+  const gameScore = safeNumber(score);
+  const snakeLength = safeNumber(length);
   const placement = safeNumber(details.placement || 0);
-  const coins = safeNumber(details.coins_earned || 0);
-  const diamonds = safeNumber(details.diamonds_earned || 0);
-  const roomId = safeText(details.room_id, 100);
+  const coinsEarned = safeNumber(details.coinsEarned || 0);
+  const diamondsEarned = safeNumber(details.diamondsEarned || 0);
+  const roomId = safeText(details.roomId || "", 100);
 
-  return transaction(async (client) => {
-    const result = await client.query(
-      `UPDATE players
-       SET games = games + 1,
-           wins = wins + $2,
-           score = score + $3,
-           best_length = GREATEST(best_length, $4),
-           updated_at = NOW()
-       WHERE id = $1
-       RETURNING *`,
-      [playerId, won ? 1 : 0, safeScore, safeLength]
+  await transaction(async (client) => {
+    const player = await client.query(
+      "SELECT * FROM players WHERE id = $1 FOR UPDATE",
+      [playerId]
     );
 
-    if (!result.rows.length) return null;
+    if (!player.rows[0]) throw new Error("O'yinchi topilmadi.");
+
+    await client.query(
+      `UPDATE players SET
+        games = games + 1,
+        wins = wins + $2,
+        score = score + $3,
+        best_length = GREATEST(best_length, $4),
+        updated_at = NOW()
+       WHERE id = $1`,
+      [playerId, won ? 1 : 0, gameScore, snakeLength]
+    );
 
     await client.query(
       `INSERT INTO game_results
        (player_id, room_id, placement, score, snake_length,
         coins_earned, diamonds_earned)
        VALUES ($1, $2, $3, $4, $5, $6, $7)`,
-      [playerId, roomId, placement, safeScore, safeLength, coins, diamonds]
+      [
+        playerId,
+        roomId,
+        placement,
+        gameScore,
+        snakeLength,
+        coinsEarned,
+        diamondsEarned
+      ]
     );
-
-    return result.rows[0];
   });
+
+  return getProfile(playerId);
 }
 
 async function getGameHistory(id, limit = 30) {
   const playerId = requireId(id);
-  const safeLimit = safeNumber(limit, 1, 100);
+  const count = safeNumber(limit, 1, 200);
 
   const result = await pool.query(
-    `SELECT room_id, placement, score, snake_length,
-            coins_earned, diamonds_earned, created_at
-     FROM game_results
+    `SELECT * FROM game_results
      WHERE player_id = $1
-     ORDER BY created_at DESC
-     LIMIT $2`,
-    [playerId, safeLimit]
+     ORDER BY created_at DESC LIMIT $2`,
+    [playerId, count]
   );
 
   return result.rows;
-}
-
-// ============================================================
-// NICKNAME AND AVATAR
-// ============================================================
+       }
+    
+// NICKNAME VA AVATAR
 
 async function updateNickname(id, nickname) {
   const playerId = requireId(id);
-  const value = safeText(nickname, 20);
+  const name = safeText(nickname, 24);
 
-  if (value.length < 2) {
-    throw new Error("Nik kamida 2 ta belgidan iborat bo'lishi kerak.");
+  if (name.length < 3) {
+    throw new Error("Nickname kamida 3 ta belgidan iborat bo'lishi kerak.");
   }
 
   const result = await pool.query(
-      `UPDATE players
-     SET nickname = $2, updated_at = NOW()
-     WHERE id = $1
-     RETURNING nickname`,
-    [playerId, value]
+    `UPDATE players SET nickname = $2, updated_at = NOW()
+     WHERE id = $1 RETURNING nickname`,
+    [playerId, name]
   );
 
-  return result.rows[0] || null;
+  if (!result.rows[0]) throw new Error("O'yinchi topilmadi.");
+  return result.rows[0];
 }
 
 async function updateAvatar(id, avatar) {
@@ -674,32 +616,28 @@ async function updateAvatar(id, avatar) {
   const value = safeText(avatar, 1000);
 
   const result = await pool.query(
-    `UPDATE players
-     SET avatar = $2, updated_at = NOW()
-     WHERE id = $1
-     RETURNING avatar`,
+    `UPDATE players SET avatar = $2, updated_at = NOW()
+     WHERE id = $1 RETURNING avatar`,
     [playerId, value]
   );
-  return result.rows[0] || null;
+
+  if (!result.rows[0]) throw new Error("O'yinchi topilmadi.");
+  return result.rows[0];
 }
 
-// ============================================================
-// SKINS
-// ============================================================
+// SKINLAR
 
 async function unlockSkin(id, skinId) {
   const playerId = requireId(id);
-  const itemId = safeText(skinId, 80);
+  const item = safeText(skinId, 80);
 
-  const result = await pool.query(
+  await pool.query(
     `INSERT INTO player_skins (player_id, skin_id)
-     VALUES ($1, $2)
-     ON CONFLICT DO NOTHING
-     RETURNING *`,
-    [playerId, itemId]
+     VALUES ($1, $2) ON CONFLICT DO NOTHING`,
+    [playerId, item]
   );
 
-  return result.rows[0] || null;
+  return getSkins(playerId);
 }
 
 async function getSkins(id) {
@@ -707,58 +645,57 @@ async function getSkins(id) {
 
   const result = await pool.query(
     `SELECT skin_id, unlocked_at
-     FROM player_skins
-     WHERE player_id = $1
+     FROM player_skins WHERE player_id = $1
      ORDER BY unlocked_at`,
     [playerId]
- );
+  );
 
   return result.rows;
 }
 
 async function selectSkin(id, skinId) {
   const playerId = requireId(id);
-  const itemId = safeText(skinId, 80);
+  const item = safeText(skinId, 80);
 
   const result = await pool.query(
-    `UPDATE players
-     SET selected_skin = $2, updated_at = NOW()
-     WHERE id = $1
-       AND EXISTS (
-         SELECT 1 FROM player_skins
-         WHERE player_id = $1 AND skin_id = $2
-       )
+    `UPDATE players SET selected_skin = $2,
+     updated_at = NOW()
+     WHERE id = $1 AND EXISTS (
+       SELECT 1 FROM player_skins
+       WHERE player_id = $1 AND skin_id = $2
+     )
      RETURNING selected_skin`,
-    [playerId, itemId]
+    [playerId, item]
   );
 
-  return result.rows[0] || null;
+  if (!result.rows[0]) {
+    throw new Error("Bu skin ochilmagan.");
+  }
+
+  return result.rows[0];
 }
-// ============================================================
-// PROFILE FRAMES
-// ============================================================
+
+// RAMKALAR
 
 async function unlockFrame(id, frameId) {
   const playerId = requireId(id);
-  const itemId = safeText(frameId, 80);
+  const item = safeText(frameId, 80);
 
-  const result = await pool.query(
+  await pool.query(
     `INSERT INTO player_frames (player_id, frame_id)
-     VALUES ($1, $2)
-     ON CONFLICT DO NOTHING
-     RETURNING *`,
-    [playerId, itemId]
+     VALUES ($1, $2) ON CONFLICT DO NOTHING`,
+    [playerId, item]
   );
 
-  return result.rows[0] || null;
+  return getFrames(playerId);
 }
 
 async function getFrames(id) {
   const playerId = requireId(id);
+
   const result = await pool.query(
     `SELECT frame_id, unlocked_at
-     FROM player_frames
-     WHERE player_id = $1
+     FROM player_frames WHERE player_id = $1
      ORDER BY unlocked_at`,
     [playerId]
   );
@@ -768,56 +705,39 @@ async function getFrames(id) {
 
 async function selectFrame(id, frameId) {
   const playerId = requireId(id);
-  const itemId = safeText(frameId, 80);
+  const item = safeText(frameId, 80);
 
   const result = await pool.query(
-    `UPDATE players
-     SET selected_frame = $2, updated_at = NOW()
-     WHERE id = $1
-       AND EXISTS (
-         SELECT 1 FROM player_frames
-         WHERE player_id = $1 AND frame_id = $2
-       )
+    `UPDATE players SET selected_frame = $2,
+     updated_at = NOW()
+     WHERE id = $1 AND EXISTS (
+       SELECT 1 FROM player_frames
+       WHERE player_id = $1 AND frame_id = $2
+     )
      RETURNING selected_frame`,
-    [playerId, itemId]
-  );
-  return result.rows;
-}
-
-async function selectFrame(id, frameId) {
-  const playerId = requireId(id);
-  const itemId = safeText(frameId, 80);
-
-  const result = await pool.query(
-    `UPDATE players
-     SET selected_frame = $2, updated_at = NOW()
-     WHERE id = $1
-       AND EXISTS (
-         SELECT 1 FROM player_frames
-         WHERE player_id = $1 AND frame_id = $2
-       )
-     RETURNING selected_frame`,
-    [playerId, itemId]
+    [playerId, item]
   );
 
-  return result.rows[0] || null;
+  if (!result.rows[0]) {
+    throw new Error("Bu ramka ochilmagan.");
+  }
+
+  return result.rows[0];
 }
-// ============================================================
-// ACHIEVEMENTS
-// ============================================================
+
+// YUTUQLAR
 
 async function unlockAchievement(id, achievementId) {
   const playerId = requireId(id);
-  const itemId = safeText(achievementId, 100);
+  const item = safeText(achievementId, 100);
 
-  const result = await pool.query(
+  await pool.query(
     `INSERT INTO player_achievements (player_id, achievement_id)
-     VALUES ($1, $2)
-     ON CONFLICT DO NOTHING
-     RETURNING *`,
-    [playerId, itemId]
+     VALUES ($1, $2) ON CONFLICT DO NOTHING`,
+    [playerId, item]
   );
-  return result.rows[0] || null;
+
+  return getAchievements(playerId);
 }
 
 async function getAchievements(id) {
@@ -833,30 +753,35 @@ async function getAchievements(id) {
 
   return result.rows;
 }
-// ============================================================
-// SHOP CATALOG
-// Narxlar loyiha egasi belgilagan qiymatlar asosida kiritiladi.
-// ============================================================
+
+// DO'KON MAHSULOTLARINI SAQLASH
 
 async function saveShopItem(item) {
+  if (!item || !item.id || !item.name) {
+    throw new Error("Do'kon mahsuloti ma'lumoti noto'g'ri.");
+  }
+
   const id = safeText(item.id, 80);
   const name = safeText(item.name, 100);
-  const description = safeText(item.description, 500);
-  const type = item.item_type;
-  const currency = item.currency;
+  const description = safeText(item.description || "", 500);
+  const type = safeText(item.item_type || item.type, 20);
+  const currency = safeText(item.currency, 20);
   const price = safeNumber(item.price);
-  const image = safeText(item.image_url, 1000);
+  const image = safeText(item.image_url || "", 1000);
 
-  if (!id || !name) throw new Error("Do'kon mahsuloti nomi yoki ID yo'q.");
-  if (!["skin", "frame"].includes(type)) throw new Error("Mahsulot turi noto'g'ri.");
-  if (!["coins", "diamonds"].includes(currency)) throw new Error("Valyuta noto'g'ri.");
+  if (!["skin", "frame"].includes(type)) {
+    throw new Error("Mahsulot turi noto'g'ri.");
+  }
+
+  if (!["coins", "diamonds"].includes(currency)) {
+    throw new Error("Valyuta turi noto'g'ri.");
+  }
 
   const result = await pool.query(
     `INSERT INTO shop_items
-      (id, name, description, item_type, currency, price, image_url, active)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, TRUE)
-     ON CONFLICT (id)
-     DO UPDATE SET
+      (id, name, description, item_type, currency, price, image_url)
+     VALUES ($1, $2, $3, $4, $5, $6, $7)
+     ON CONFLICT (id) DO UPDATE SET
        name = EXCLUDED.name,
        description = EXCLUDED.description,
        item_type = EXCLUDED.item_type,
@@ -872,18 +797,27 @@ async function saveShopItem(item) {
 }
 
 async function getShopItems(type = null) {
-  if (type && !["skin", "frame"].includes(type)) {
-    throw new Error("Do'kon turi noto'g'ri.");
+  let result;
+
+  if (type && ["skin", "frame"].includes(type)) {
+    result = await pool.query(
+      `SELECT * FROM shop_items
+       WHERE active = TRUE AND item_type = $1
+       ORDER BY price`,
+      [type]
+    );
+  } else {
+    result = await pool.query(
+      `SELECT * FROM shop_items
+       WHERE active = TRUE
+       ORDER BY item_type, price`
+    );
   }
 
-  const result = await pool.query(
-    `SELECT * FROM shop_items
-     WHERE active = TRUE AND ($1::text IS NULL OR item_type = $1)
-     ORDER BY item_type, price, name`,
-    [type]
-  );
   return result.rows;
-}
+    }
+    
+// DO'KONDAN SOTIB OLISH
 
 async function purchaseShopItem(playerId, itemId) {
   const id = requireId(playerId);
@@ -895,25 +829,17 @@ async function purchaseShopItem(playerId, itemId) {
       [id]
     );
 
-    if (!playerResult.rows.length) {
-      return { success: false, reason: "player_not_found" };
-    }
-
     const player = playerResult.rows[0];
-    const owner = isOwner(player);
-  const player = playerResult.rows[0];
-    const owner = isOwner(player);
+    if (!player) throw new Error("O'yinchi topilmadi.");
 
     const itemResult = await client.query(
-      "SELECT * FROM shop_items WHERE id = $1 AND active = TRUE",
+      `SELECT * FROM shop_items
+       WHERE id = $1 AND active = TRUE`,
       [productId]
     );
 
-    if (!itemResult.rows.length) {
-      return { success: false, reason: "item_not_found" };
-    }
-
     const item = itemResult.rows[0];
+    if (!item) throw new Error("Mahsulot topilmadi.");
 
     const table = item.item_type === "skin"
       ? "player_skins"
@@ -923,184 +849,133 @@ async function purchaseShopItem(playerId, itemId) {
       ? "skin_id"
       : "frame_id";
 
-    const already = await client.query(
+    const owned = await client.query(
       `SELECT 1 FROM ${table}
        WHERE player_id = $1 AND ${column} = $2`,
       [id, productId]
     );
-    if (already.rows.length) {
-      return { success: false, reason: "already_owned" };
+
+    if (owned.rows.length) {
+      throw new Error("Bu mahsulot sizda allaqachon mavjud.");
     }
 
-    if (!owner) {
-      const balanceColumn = item.currency === "coins" ? "coins" : "diamonds";
+    if (!isOwner(player)) {
+      const balanceColumn = item.currency === "coins"
+        ? "coins"
+        : "diamonds";
 
       const payment = await client.query(
         `UPDATE players
          SET ${balanceColumn} = ${balanceColumn} - $2,
              updated_at = NOW()
          WHERE id = $1 AND ${balanceColumn} >= $2
-         RETURNING id`,
+         RETURNING ${balanceColumn}`,
         [id, item.price]
       );
 
-      if (!payment.rows.length) {
-        return { success: false, reason: "insufficient_funds" };
-      }
-
-      if (Number(item.price) > 0) {
-        await addHistory(
-          client,
-          id,
-          item.currency,
-          -Number(item.price),
-          `shop:${productId}`
+      if (!payment.rows[0]) {
+        throw new Error(
+          item.currency === "coins"
+            ? "Koin yetarli emas."
+            : "Almaz yetarli emas."
         );
       }
+
+      await addHistory(
+        client,
+        id,
+        item.currency,
+        -Number(item.price),
+        "shop_purchase:" + productId
+      );
     }
+
     await client.query(
       `INSERT INTO ${table} (player_id, ${column})
-       VALUES ($1, $2)
-       ON CONFLICT DO NOTHING`,
+       VALUES ($1, $2) ON CONFLICT DO NOTHING`,
       [id, productId]
     );
 
-    return { success: true, item };
+    return {
+      success: true,
+      item,
+      owner: isOwner(player)
+    };
   });
 }
 
-// ============================================================
-// LEADERBOARD
-// OWNER REYTINGDAN CHIQARILADI
-// ============================================================
+// REYTING
 
 async function getTopPlayers(limit = 100) {
-  const safeLimit = safeNumber(limit, 1, 100);
+  const count = safeNumber(limit, 1, 500);
 
   const result = await pool.query(
-    `SELECT
-       id, username, nickname, level, xp, games,
-       wins, score, best_length, selected_skin, selected_frame
+    `SELECT id, username, nickname, avatar,
+      level, xp, games, wins, score, best_length
      FROM players
      WHERE LOWER(REPLACE(username, '@', '')) <> $1
-     ORDER BY wins DESC, score DESC, best_length DESC
+     ORDER BY wins DESC, score DESC, level DESC
      LIMIT $2`,
-    [OWNER_USERNAME, safeLimit]
+    [OWNER_USERNAME, count]
   );
+
   return result.rows;
 }
 
-// ============================================================
-// FRIENDS
-// ============================================================
+// DO'STLIK SO'ROVI
 
 async function sendFriendRequest(requesterId, addresseeId) {
   const from = requireId(requesterId);
   const to = requireId(addresseeId);
 
-  if (from === to) throw new Error("O'zingizga do'stlik so'rovi yubora olmaysiz.");
+  if (from === to) throw new Error("O'zingizga so'rov yubora olmaysiz.");
 
-  return transaction(async (client) => {
-    const [a, b] = await Promise.all([
-      client.query("SELECT id FROM players WHERE id = $1", [from]),
-      client.query("SELECT id FROM players WHERE id = $1", [to])
-    ]);
-    if (!a.rows.length || !b.rows.length) {
-      return { success: false, reason: "player_not_found" };
-    }
+  const result = await pool.query(
+    `INSERT INTO friendships (requester_id, addressee_id)
+     VALUES ($1, $2)
+     ON CONFLICT (requester_id, addressee_id)
+     DO UPDATE SET status = 'pending', updated_at = NOW()
+     WHERE friendships.status <> 'accepted'
+     RETURNING *`,
+    [from, to]
+  );
 
-    const existing = await client.query(
-      `SELECT * FROM friendships
-       WHERE (requester_id = $1 AND addressee_id = $2)
-          OR (requester_id = $2 AND addressee_id = $1)
-       LIMIT 1`,
-      [from, to]
-    );
+  if (!result.rows[0]) {
+    throw new Error("Bu foydalanuvchi bilan allaqachon do'stsiz.");
+  }
 
-    if (existing.rows.length) {
-      const friendship = existing.rows[0];
-
-      if (friendship.status === "accepted") {
-        return { success: false, reason: "already_friends" };
-      }
-
-      if (friendship.status === "pending") {
-        return { success: false, reason: "request_pending" };
-      }
-
-      await client.query(
-        `DELETE FROM friendships WHERE id = $1`,
-        [friendship.id]
-      );
-    }
-
-    const result = await client.query(
-      `INSERT INTO friendships (requester_id, addressee_id)
-       VALUES ($1, $2)
-       RETURNING *`,
-      [from, to]
-    );
-    await client.query(
-      `INSERT INTO notifications (player_id, type, title, body, data)
-       VALUES ($1, 'friend_request', 'Do''stlik so''rovi',
-               'Sizga yangi do''stlik so''rovi keldi.',
-               jsonb_build_object('from', $2))`,
-      [to, from]
-    );
-
-    return { success: true, friendship: result.rows[0] };
-  });
+  return result.rows[0];
 }
 
 async function respondFriendRequest(playerId, friendshipId, accept) {
   const id = requireId(playerId);
   const requestId = safeNumber(friendshipId, 1);
 
-  return transaction(async (client) => {
-    const result = await client.query(
-      `SELECT * FROM friendships
-       WHERE id = $1 AND addressee_id = $2 AND status = 'pending'
-       FOR UPDATE`,
-      [requestId, id]
-    );
+  const result = await pool.query(
+    `UPDATE friendships
+     SET status = $3, updated_at = NOW()
+     WHERE id = $1 AND addressee_id = $2
+       AND status = 'pending'
+     RETURNING *`,
+    [requestId, id, accept ? "accepted" : "rejected"]
+  );
 
-    if (!result.rows.length) {
-      return { success: false, reason: "request_not_found" };
-    }
+  if (!result.rows[0]) {
+    throw new Error("Do'stlik so'rovi topilmadi.");
+  }
 
-    const request = result.rows[0];
-    const status = accept ? "accepted" : "rejected";
-    await client.query(
-      `UPDATE friendships
-       SET status = $2, updated_at = NOW()
-       WHERE id = $1`,
-      [requestId, status]
-    );
-
-    if (accept) {
-      await client.query(
-        `INSERT INTO notifications (player_id, type, title, body, data)
-         VALUES ($1, 'friend_accepted', 'Do''stlik qabul qilindi',
-                 'Do''stlik so''rovingiz qabul qilindi.',
-                 jsonb_build_object('from', $2))`,
-        [request.requester_id, id]
-      );
-    }
-
-    return { success: true, status };
-  });
+  return result.rows[0];
 }
+
 async function getFriends(playerId) {
   const id = requireId(playerId);
 
   const result = await pool.query(
-    `SELECT
-       p.id, p.username, p.nickname, p.avatar,
-       p.telegram_photo, p.level, p.selected_frame,
-       f.id AS friendship_id
+    `SELECT p.id, p.username, p.nickname, p.avatar,
+       p.level, p.wins
      FROM friendships f
-     JOIN players p
-       ON p.id = CASE
+     JOIN players p ON
+       p.id = CASE
          WHEN f.requester_id = $1 THEN f.addressee_id
          ELSE f.requester_id
        END
@@ -1117,16 +992,13 @@ async function getFriendRequests(playerId) {
   const id = requireId(playerId);
 
   const result = await pool.query(
-    `SELECT
-       f.id AS friendship_id,
-       f.created_at,
-       p.id, p.username, p.nickname, p.avatar, p.level
+    `SELECT f.*, p.username, p.nickname, p.avatar
      FROM friendships f
      JOIN players p ON p.id = f.requester_id
      WHERE f.addressee_id = $1 AND f.status = 'pending'
      ORDER BY f.created_at DESC`,
     [id]
-   );
+  );
 
   return result.rows;
 }
@@ -1140,17 +1012,17 @@ async function removeFriend(playerId, friendId) {
      WHERE status = 'accepted'
        AND (
          (requester_id = $1 AND addressee_id = $2)
-         OR (requester_id = $2 AND addressee_id = $1)
+         OR
+         (requester_id = $2 AND addressee_id = $1)
        )
      RETURNING id`,
     [id, other]
   );
 
-  return result.rowCount > 0;
+  return { removed: result.rowCount > 0 };
 }
-// ============================================================
-// PRIVATE MESSAGES — TEXT AND EMOJI
-// ============================================================
+
+// SHAXSIY XABARLAR
 
 async function sendPrivateMessage(senderId, receiverId, message) {
   const from = requireId(senderId);
@@ -1158,82 +1030,45 @@ async function sendPrivateMessage(senderId, receiverId, message) {
   const body = safeText(message, 1000);
 
   if (from === to) throw new Error("O'zingizga xabar yubora olmaysiz.");
-  if (!body) throw new Error("Xabar bo'sh bo'lmasligi kerak.");
+  if (!body) throw new Error("Xabar bo'sh.");
 
-  const friendship = await pool.query(
-    `SELECT 1 FROM friendships
-     WHERE status = 'accepted'
-       AND (
-         (requester_id = $1 AND addressee_id = $2)
-         OR (requester_id = $2 AND addressee_id = $1)
-       )`,
-    [from, to]
+  const result = await pool.query(
+    `INSERT INTO private_messages
+     (sender_id, receiver_id, message)
+     VALUES ($1, $2, $3) RETURNING *`,
+    [from, to, body]
   );
 
-  if (!friendship.rows.length) {
-    return { success: false, reason: "not_friends" };
-  }
-
-  return transaction(async (client) => {
-    const result = await client.query(
-      `INSERT INTO private_messages (sender_id, receiver_id, message)
-       VALUES ($1, $2, $3)
-       RETURNING *`,
-      [from, to, body]
-    );
-   await client.query(
-      `INSERT INTO notifications (player_id, type, title, body, data)
-       VALUES ($1, 'private_message', 'Yangi xabar',
-               'Sizga yangi shaxsiy xabar keldi.',
-               jsonb_build_object('from', $2))`,
-      [to, from]
-    );
-
-    return { success: true, message: result.rows[0] };
-  });
+  return result.rows[0];
 }
 
 async function getPrivateMessages(playerId, otherPlayerId, limit = 50) {
   const id = requireId(playerId);
   const other = requireId(otherPlayerId);
-  const safeLimit = safeNumber(limit, 1, 100);
+  const count = safeNumber(limit, 1, 200);
 
   const result = await pool.query(
-    `SELECT *
-     FROM (
-       SELECT * FROM private_messages
-       WHERE (sender_id = $1 AND receiver_id = $2)
-          OR (sender_id = $2 AND receiver_id = $1)
-       ORDER BY created_at DESC
-       LIMIT $3
-     ) messages
-     ORDER BY created_at ASC`,
-    [id, other, safeLimit]
+    `SELECT * FROM private_messages
+     WHERE (sender_id = $1 AND receiver_id = $2)
+        OR (sender_id = $2 AND receiver_id = $1)
+     ORDER BY created_at DESC LIMIT $3`,
+    [id, other, count]
   );
 
-  await pool.query(
-    `UPDATE private_messages
-     SET read_at = NOW()
-     WHERE sender_id = $1 AND receiver_id = $2 AND read_at IS NULL`,
-    [other, id]
-  );
+  return result.rows.reverse();
+}
 
-  return result.rows;
-} 
-// ============================================================
 // GLOBAL CHAT
-// ============================================================
 
 async function sendGlobalMessage(playerId, message) {
   const id = requireId(playerId);
-  const body = safeText(message, 500);
+  const body = safeText(message, 1000);
 
-  if (!body) throw new Error("Xabar bo'sh bo'lmasligi kerak.");
+  if (!body) throw new Error("Xabar bo'sh.");
 
   const result = await pool.query(
     `INSERT INTO global_messages (player_id, message)
-     VALUES ($1, $2)
-     RETURNING id, player_id, message, created_at`,
+     VALUES ($1, $2) RETURNING *`,
     [id, body]
   );
 
@@ -1241,38 +1076,40 @@ async function sendGlobalMessage(playerId, message) {
 }
 
 async function getGlobalMessages(limit = 50, beforeId = null) {
-  const safeLimit = safeNumber(limit, 1, 100);
-  const cursor = beforeId ? safeNumber(beforeId, 1) : null;
+  const count = safeNumber(limit, 1, 200);
 
-  const result = await pool.query(
-    `SELECT
-       m.id, m.player_id, m.message, m.created_at,
-       p.nickname, p.username, p.avatar, p.selected_frame
-     FROM global_messages m
-     JOIN players p ON p.id = m.player_id
-     WHERE ($1::bigint IS NULL OR m.id < $1)
-     ORDER BY m.id DESC
-     LIMIT $2`,
-    [cursor, safeLimit]
-  );
+  const result = beforeId
+    ? await pool.query(
+        `SELECT m.*, p.username, p.nickname, p.avatar
+         FROM global_messages m
+         JOIN players p ON p.id = m.player_id
+         WHERE m.id < $1
+         ORDER BY m.id DESC LIMIT $2`,
+        [safeNumber(beforeId, 1), count]
+      )
+    : await pool.query(
+        `SELECT m.*, p.username, p.nickname, p.avatar
+         FROM global_messages m
+         JOIN players p ON p.id = m.player_id
+         ORDER BY m.id DESC LIMIT $1`,
+        [count]
+      );
 
   return result.rows.reverse();
 }
-// ============================================================
-// ROOM CHAT
-// ============================================================
+
+// XONA ICHIDAGI CHAT
 
 async function sendRoomMessage(roomId, playerId, message) {
   const room = safeText(roomId, 100);
   const id = requireId(playerId);
-  const body = safeText(message, 500);
+  const body = safeText(message, 1000);
 
-  if (!room || !body) throw new Error("Xabar yoki xona ID noto'g'ri.");
+  if (!room || !body) throw new Error("Xabar yoki xona noto'g'ri.");
 
   const result = await pool.query(
     `INSERT INTO room_messages (room_id, player_id, message)
-     VALUES ($1, $2, $3)
-     RETURNING *`,
+     VALUES ($1, $2, $3) RETURNING *`,
     [room, id, body]
   );
 
@@ -1281,120 +1118,134 @@ async function sendRoomMessage(roomId, playerId, message) {
 
 async function getRoomMessages(roomId, limit = 50) {
   const room = safeText(roomId, 100);
-  const safeLimit = safeNumber(limit, 1, 100);
+  const count = safeNumber(limit, 1, 200);
+
   const result = await pool.query(
-    `SELECT
-       m.id, m.room_id, m.player_id, m.message, m.created_at,
-       p.nickname, p.avatar
+    `SELECT m.*, p.username, p.nickname, p.avatar
      FROM room_messages m
      JOIN players p ON p.id = m.player_id
      WHERE m.room_id = $1
-     ORDER BY m.id DESC
-     LIMIT $2`,
-    [room, safeLimit]
+     ORDER BY m.id DESC LIMIT $2`,
+    [room, count]
   );
 
   return result.rows.reverse();
-}
-// ============================================================
-// PLAYER SETTINGS
-// ============================================================
+        }
+   
+// O'YIN SOZLAMALARI
 
 async function getSettings(playerId) {
   const id = requireId(playerId);
 
-  const result = await pool.query(
-    `SELECT * FROM player_settings WHERE player_id = $1`,
+  await pool.query(
+    `INSERT INTO player_settings (player_id)
+     VALUES ($1) ON CONFLICT DO NOTHING`,
     [id]
   );
 
-  return result.rows[0] || null;
+  const result = await pool.query(
+    "SELECT * FROM player_settings WHERE player_id = $1",
+    [id]
+  );
+
+  return result.rows[0];
 }
-async function updateSettings(playerId, settings) {
+
+async function updateSettings(playerId, settings = {}) {
   const id = requireId(playerId);
-  const current = await getSettings(id);
+  const allowed = {
+    joystick_x: "number",
+    joystick_y: "number",
+    joystick_size: "integer",
+    boost_x: "number",
+    boost_y: "number",
+    boost_size: "integer",
+    music_enabled: "boolean",
+    music_volume: "number",
+    sound_enabled: "boolean",
+    sound_volume: "number"
+  };
 
-  if (!current) {
-    await pool.query(
-      `INSERT INTO player_settings (player_id)
-       VALUES ($1) ON CONFLICT DO NOTHING`,
-      [id]
-    );
-  }
+  const fields = [];
+  const values = [id];
+  let index = 2;
 
-  const numberFields = [
-    "joystick_x", "joystick_y", "boost_x", "boost_y",
-    "music_volume", "sound_volume"
-  ];
+  for (const [key, type] of Object.entries(allowed)) {
+    if (settings[key] === undefined) continue;
 
-  const integerFields = ["joystick_size", "boost_size"];
-  const booleanFields = ["music_enabled", "sound_enabled"];
+    let value = settings[key];
 
-  const values = { ...settings };
+    if (type === "boolean") {
+      value = Boolean(value);
+    } else {
+      value = Number(value);
 
-  for (const field of numberFields) {
-    if (values[field] !== undefined) {
-      const n = Number(values[field]);
-      if (!Number.isFinite(n)) throw new Error(`${field} noto'g'ri.`);
-      if (field.includes("volume") && (n < 0 || n > 1)) {
-        throw new Error("Ovoz balandligi 0 va 1 orasida bo'lishi kerak.");
+      if (!Number.isFinite(value)) {
+        throw new Error("Sozlama qiymati noto'g'ri.");
       }
-      if (field.endsWith("_x") || field.endsWith("_y")) {
-        if (n < 0 || n > 1) throw new Error("Tugma joylashuvi noto'g'ri.");
-      }
-      values[field] = n;
     }
-  }
-  for (const field of integerFields) {
-    if (values[field] !== undefined) {
-      values[field] = safeNumber(values[field], 50, 250);
-    }
-  }
 
-  for (const field of booleanFields) {
-    if (values[field] !== undefined && typeof values[field] !== "boolean") {
-      throw new Error(`${field} boolean bo'lishi kerak.`);
+    if (key.endsWith("_volume") && (value < 0 || value > 1)) {
+      throw new Error("Ovoz balandligi 0 dan 1 gacha bo'lishi kerak.");
     }
-  }
 
-  const allowed = [...numberFields, ...integerFields, ...booleanFields];
-  const fields = allowed.filter((field) => values[field] !== undefined);
+    if (key.endsWith("_size") && (value < 40 || value > 250)) {
+      throw new Error("Tugma o'lchami 40 dan 250 gacha bo'lishi kerak.");
+    }
+
+    if (
+      ["joystick_x", "joystick_y", "boost_x", "boost_y"].includes(key) &&
+      (value < 0 || value > 1)
+    ) {
+      throw new Error("Tugma joylashuvi 0 dan 1 gacha bo'lishi kerak.");
+    }
+
+    fields.push(`${key} = $${index}`);
+    values.push(value);
+    index++;
+  }
 
   if (!fields.length) return getSettings(id);
 
-  const assignments = fields.map(
-    (field, index) => `${field} = $${index + 2}`
+  fields.push("updated_at = NOW()");
+
+  await pool.query(
+    `INSERT INTO player_settings (player_id)
+     VALUES ($1) ON CONFLICT DO NOTHING`,
+    [id]
   );
 
-  const params = [id, ...fields.map((field) => values[field])];
-
-  const result = await pool.query(
+  await pool.query(
     `UPDATE player_settings
-     SET ${assignments.join(", ")}, updated_at = NOW()
-     WHERE player_id = $1
-     RETURNING *`,
-    params
+     SET ${fields.join(", ")}
+     WHERE player_id = $1`,
+    values
   );
 
-  return result.rows[0] || null;
+  return getSettings(id);
 }
-// ============================================================
-// NOTIFICATIONS
-// ============================================================
 
-async function createNotification(playerId, type, title, body = "", data = {}) {
+// BILDIRISHNOMALAR
+
+async function createNotification(
+  playerId,
+  type,
+  title,
+  body = "",
+  data = {}
+) {
   const id = requireId(playerId);
 
   const result = await pool.query(
     `INSERT INTO notifications
       (player_id, type, title, body, data)
-     VALUES ($1, $2, $3, $4, $5::jsonb)
+     VALUES ($1, $2, $3, $4, $5)
      RETURNING *`,
     [
       id,
-      safeText(type, 60),
+      safeText(type, 50),
       safeText(title, 150),
-      safeText(body, 500),
+      safeText(body, 1000),
       JSON.stringify(data || {})
     ]
   );
@@ -1404,16 +1255,19 @@ async function createNotification(playerId, type, title, body = "", data = {}) {
 
 async function getNotifications(playerId, limit = 50) {
   const id = requireId(playerId);
-  const safeLimit = safeNumber(limit, 1, 100);
+  const count = safeNumber(limit, 1, 200);
 
   const result = await pool.query(
     `SELECT * FROM notifications
      WHERE player_id = $1
-     ORDER BY created_at DESC
-     LIMIT $2`,
-    [id, safeLimit]
+     ORDER BY created_at DESC LIMIT $2`,
+    [id, count]
   );
-  async function markNotificationRead(playerId, notificationId) {
+
+  return result.rows;
+}
+
+async function markNotificationRead(playerId, notificationId) {
   const id = requireId(playerId);
   const notification = safeNumber(notificationId, 1);
 
@@ -1421,91 +1275,75 @@ async function getNotifications(playerId, limit = 50) {
     `UPDATE notifications
      SET is_read = TRUE
      WHERE id = $1 AND player_id = $2
-     RETURNING id`,
+     RETURNING *`,
     [notification, id]
   );
 
-  return result.rowCount > 0;
+  return result.rows[0] || null;
 }
 
 async function markAllNotificationsRead(playerId) {
   const id = requireId(playerId);
 
   const result = await pool.query(
-    `UPDATE notifications
-     SET is_read = TRUE
+    `UPDATE notifications SET is_read = TRUE
      WHERE player_id = $1 AND is_read = FALSE`,
     [id]
   );
 
-  return result.rowCount;
+  return { updated: result.rowCount };
 }
-  // ============================================================
-// ROOM INVITES
-// ============================================================
+
+// XONA TAKLIFNOMALARI
 
 async function createRoomInvite(senderId, receiverId, roomId) {
-  const from = requireId(senderId);
-  const to = requireId(receiverId);
+  const sender = requireId(senderId);
+  const receiver = requireId(receiverId);
   const room = safeText(roomId, 100);
 
-  if (from === to) throw new Error("O'zingizga taklif yubora olmaysiz.");
-
-  const friends = await pool.query(
-    `SELECT 1 FROM friendships
-     WHERE status = 'accepted'
-       AND (
-         (requester_id = $1 AND addressee_id = $2)
-         OR (requester_id = $2 AND addressee_id = $1)
-       )`,
-    [from, to]
-  );
-
-  if (!friends.rows.length) {
-    return { success: false, reason: "not_friends" };
+  if (sender === receiver) {
+    throw new Error("O'zingizga taklif yubora olmaysiz.");
   }
 
-  return transaction(async (client) => {
-    const result = await client.query(
-      `INSERT INTO room_invites (sender_id, receiver_id, room_id)
-       VALUES ($1, $2, $3)
-       RETURNING *`,
-      [from, to, room]
-    );
+  if (!room) throw new Error("Xona ID noto'g'ri.");
 
-    await client.query(
-      `INSERT INTO notifications (player_id, type, title, body, data)
-       VALUES ($1, 'room_invite', 'Xona taklifi',
-               'Do''stingiz sizni o''yinga taklif qildi.',
-               jsonb_build_object('from', $2, 'room_id', $3))`,
-      [to, from, room]
-    );
+  const result = await pool.query(
+    `INSERT INTO room_invites
+      (sender_id, receiver_id, room_id)
+     VALUES ($1, $2, $3)
+     RETURNING *`,
+    [sender, receiver, room]
+  );
 
-    return { success: true, invite: result.rows[0] };
-  });
+  return result.rows[0];
 }
-  async function respondRoomInvite(playerId, inviteId, accept) {
+
+async function respondRoomInvite(playerId, inviteId, accept) {
   const id = requireId(playerId);
-  const invite = safeNumber(inviteId, 1);
+  const invitation = safeNumber(inviteId, 1);
 
   const result = await pool.query(
     `UPDATE room_invites
      SET status = $3
-     WHERE id = $1 AND receiver_id = $2 AND status = 'pending'
+     WHERE id = $1 AND receiver_id = $2
+       AND status = 'pending'
      RETURNING *`,
-    [invite, id, accept ? "accepted" : "rejected"]
+    [invitation, id, accept ? "accepted" : "rejected"]
   );
 
-  if (!result.rows.length) return null;
+  if (!result.rows[0]) {
+    throw new Error("Taklifnoma topilmadi yoki eskirgan.");
+  }
+
   return result.rows[0];
 }
 
-// ============================================================
-// OWNER UTILITIES
-// ============================================================
+// TELEGRAM USERNAME ORQALI O'YINCHINI TOPISH
 
 async function getPlayerByUsername(username) {
   const user = normalizeUsername(username);
+
+  if (!user) return null;
 
   const result = await pool.query(
     `SELECT * FROM players
@@ -1517,37 +1355,38 @@ async function getPlayerByUsername(username) {
   return result.rows[0] || null;
 }
 
+// OWNER VALYUTA BOSHQARUVI
+
 async function ownerSetCurrency(playerId, currency, amount) {
   const id = requireId(playerId);
   const value = safeNumber(amount);
-  const column = currency === "coins"
-    ? "coins"
-    : currency === "diamonds"
-      ? "diamonds"
-      : null;
-  if (!column) throw new Error("Valyuta turi noto'g'ri.");
+  const type = safeText(currency, 20);
+
+  if (!["coins", "diamonds"].includes(type)) {
+    throw new Error("Valyuta turi noto'g'ri.");
+  }
 
   const result = await pool.query(
     `UPDATE players
-     SET ${column} = $2, updated_at = NOW()
+     SET ${type} = $2, updated_at = NOW()
      WHERE id = $1
-     RETURNING ${column}`,
+     RETURNING id, username, coins, diamonds`,
     [id, value]
   );
 
-  return result.rows[0] || null;
-} 
-// ============================================================
-// DATABASE CLOSE
-// ============================================================
+  if (!result.rows[0]) throw new Error("O'yinchi topilmadi.");
+
+  return result.rows[0];
+}
+
+// BAZA BILAN ALOQANI YOPISH
 
 async function closeDatabase() {
   await pool.end();
+  console.log("PostgreSQL aloqasi yopildi.");
 }
 
-// ============================================================
-// EXPORTS
-// ============================================================
+// EXPORT
 
 module.exports = {
   pool,
@@ -1564,8 +1403,9 @@ module.exports = {
   spendCoins,
   addDiamonds,
   spendDiamonds,
-  getCurrencyHistory
-   addXP,
+  getCurrencyHistory,
+
+  addXP,
   calculateLevel,
 
   recordGame,
@@ -1588,7 +1428,7 @@ module.exports = {
   saveShopItem,
   getShopItems,
   purchaseShopItem,
-  
+
   getTopPlayers,
 
   sendFriendRequest,
@@ -1619,3 +1459,4 @@ module.exports = {
 
   ownerSetCurrency
 };
+        
