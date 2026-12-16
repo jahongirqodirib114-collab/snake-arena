@@ -2,7 +2,7 @@
 "use strict";
 
 // ============================================================
-// SNAKE ARENA — COMPLETE GAME SERVER
+// SNAKE ARENA — GAME SERVER
 // Node.js 20+ | Express | Socket.IO | Telegram | PostgreSQL
 // ============================================================
 
@@ -12,7 +12,6 @@ const path = require("path");
 const crypto = require("crypto");
 const { Server } = require("socket.io");
 const { Telegraf, Markup } = require("telegraf");
-
 const DB = require("./database");
 
 // ============================================================
@@ -33,11 +32,8 @@ const DISCONNECT_TIME = 60 * 1000;
 
 const FOOD_TARGET = 500;
 const FOOD_RESPAWN_DELAY = 500;
-
 const ELIXIR_DURATION = 20 * 1000;
 
-// Juice davomiyligi loyiha egasi tomonidan belgilanadi.
-// 0 bo'lsa, tezlik kuchaytirish faollashtirilmaydi.
 const JUICE_DURATION = Math.max(
   0,
   Number(process.env.JUICE_DURATION_MS || 0)
@@ -78,7 +74,7 @@ let nextRoomId = 1;
 let shuttingDown = false;
 
 // ============================================================
-// HTTP
+// HTTP ROUTES
 // ============================================================
 
 app.use(express.json({ limit: "1mb" }));
@@ -112,10 +108,7 @@ app.get("/api/leaderboard", async (_req, res) => {
   try {
     const players = await DB.getTopPlayers(100);
 
-    res.json({
-      success: true,
-      players
-    });
+    res.json({ success: true, players });
   } catch (error) {
     console.error("Leaderboard:", error);
 
@@ -127,7 +120,7 @@ app.get("/api/leaderboard", async (_req, res) => {
 });
 
 // ============================================================
-// BASIC HELPERS
+// HELPERS
 // ============================================================
 
 function text(value, max = 500) {
@@ -196,7 +189,6 @@ function emitError(socket, message) {
 function playerView(player) {
   return {
     id: player.id,
-    telegramId: player.telegramId,
     name: player.name,
     nickname: player.nickname,
     x: player.x,
@@ -269,180 +261,88 @@ function verifyTelegram(initData) {
 
     return user;
   } catch (error) {
+    console.error("Telegram auth:", error);
     return null;
   }
-}
-
-// ============================================================
-// TELEGRAM BOT
-// ============================================================
-
-if (bot) {
-  bot.start(async (ctx) => {
-    const firstName = text(ctx.from?.first_name, 80) || "O'yinchi";
-
-    await ctx.reply(
-      `🐍 Snake Arena'ga xush kelibsiz, ${firstName}!\n\n` +
-      "🌍 Katta 3D maydonda boshqa o'yinchilar bilan bellashing.\n" +
-      "🍎 Oziq-ovqat yig'ing va iloningizni kattalashtiring.\n" +
-      "🏆 20 daqiqalik o'yinda eng katta ilon bo'ling!\n\n" +
-      "O'yinni boshlash uchun tugmani bosing.",
-      Markup.inlineKeyboard([
-        Markup.button.webApp("🎮 O'YINNI BOSHLASH", GAME_URL)
-      ])
-    );
-  });
-
-  bot.catch((error) => {
-    console.error("Telegram bot xatosi:", error);
-  });
 }
 
 // ============================================================
 // FOOD SYSTEM
 // ============================================================
 
-function makeFood(type = null, position = null) {
-  let foodType = type;
+function createFood(room, type = "normal", value = 1) {
+  const position = randomPosition();
 
-  if (!foodType) {
-    const chance = Math.random();
-
-    if (chance > 0.997) {
-      foodType = "elixir";
-    } else if (chance > 0.985) {
-      foodType = "koin";
-    } else if (chance > 0.965) {
-      foodType = "juice";
-    } else if (chance > 0.82) {
-      foodType = "big";
-    } else {
-      foodType = "normal";
-    }
-  }
-
-  const pos = position || randomPosition();
-
-  const values = {
-    normal: 1,
-    big: 4,
-    drop: 1,
-    koin: 0,
-    juice: 0,
-    elixir: 0
-  };
-
-  return {
+  const food = {
     id: randomId(),
-    x: pos.x,
-    z: pos.z,
-    type: foodType,
-    value: values[foodType] ?? 1
+    x: position.x,
+    z: position.z,
+    type,
+    value
   };
-}
 
-function spawnFood(room, type = null, position = null) {
-  const food = makeFood(type, position);
-
-  room.foods.push(food);
+  room.foods.set(food.id, food);
 
   io.to(room.id).emit("food:spawned", food);
 
   return food;
 }
 
+function createInitialFood(room) {
+  for (let i = 0; i < FOOD_TARGET; i++) {
+    createFood(room);
+  }
+
+  createFood(room, "juice", 1);
+  createFood(room, "elixir", 1);
+  createFood(room, "coin", 1);
+}
+
+function scheduleFoodRespawn(room, type = "normal", value = 1) {
+  setTimeout(() => {
+    if (room.status === "finished") return;
+    createFood(room, type, value);
+  }, FOOD_RESPAWN_DELAY);
+}
+
 function removeFood(room, foodId) {
-  const index = room.foods.findIndex(
-    food => food.id === foodId
-  );
+  const food = room.foods.get(foodId);
 
-  if (index === -1) return null;
+  if (!food) return null;
 
-  const [food] = room.foods.splice(index, 1);
+  room.foods.delete(foodId);
 
   io.to(room.id).emit("food:removed", {
-    id: food.id
+    id: foodId
   });
 
   return food;
 }
 
-function scheduleFoodRespawn(room) {
-  setTimeout(() => {
-    if (
-      rooms.get(room.id) !== room ||
-      room.status === "finished"
-    ) {
-      return;
-    }
-
-    while (room.foods.length < FOOD_TARGET) {
-      spawnFood(room);
-    }
-  }, FOOD_RESPAWN_DELAY);
-}
-
-function dropPlayerFood(room, player) {
-  const amount = Math.min(
-    60,
-    Math.max(5, Math.floor(player.length / 2))
-  );
-
-  for (let i = 0; i < amount; i++) {
-    const angle = Math.random() * Math.PI * 2;
-    const distance = Math.random() * 15;
-
-    spawnFood(room, "drop", {
-      x: player.x + Math.cos(angle) * distance,
-      z: player.z + Math.sin(angle) * distance
-    });
-  }
-}
-
 // ============================================================
-// ROOM SYSTEM
+// ROOM CREATION
 // ============================================================
-
-function broadcastRooms() {
-  const list = [...rooms.values()]
-    .filter(room => !room.private && room.status !== "finished")
-    .map(room => ({
-      id: room.id,
-      name: room.name,
-      count: activePlayers(room).length,
-      limit: MAX_PLAYERS,
-      status: room.status
-    }));
-
-  io.emit("rooms:list", list);
-}
 
 function createRoom(options = {}) {
   const id = String(nextRoomId++);
 
   const room = {
     id,
-    name: text(options.name || `Arena ${id}`, 24),
+    name: text(options.name || "Snake Arena", 50),
     private: Boolean(options.private),
-    password: text(options.password, 100),
-
-    players: new Map(),
-
-    foods: Array.from(
-      { length: FOOD_TARGET },
-      () => makeFood()
-    ),
+    password: text(options.password || "", 100),
 
     status: "waiting",
 
-    countdownStartedAt: null,
-    countdownTimer: null,
+    players: new Map(),
+    foods: new Map(),
 
-    gameStartedAt: null,
-    gameEndsAt: null,
+    countdown: null,
+    countdownEnd: null,
     gameTimer: null,
 
-    finishing: false
+    createdAt: Date.now(),
+    endsAt: null
   };
 
   rooms.set(id, room);
@@ -450,93 +350,537 @@ function createRoom(options = {}) {
   return room;
 }
 
+// ============================================================
+// ROOM LIST
+// ============================================================
+
+function getRoomList() {
+  return [...rooms.values()]
+    .filter(room => room.status !== "finished")
+    .map(room => ({
+      id: room.id,
+      name: room.name,
+      count: activePlayers(room).length,
+      limit: MAX_PLAYERS,
+      isPrivate: room.private,
+      status: room.status
+    }));
+}
+
+function broadcastRoomList() {
+  io.emit("rooms:list", getRoomList());
+}
+
+// ============================================================
+// COUNTDOWN
+// ============================================================
+
 function stopCountdown(room) {
-  if (room.countdownTimer) {
-    clearInterval(room.countdownTimer);
-    room.countdownTimer = null;
+  if (room.countdown) {
+    clearInterval(room.countdown);
+    room.countdown = null;
   }
 
-  room.countdownStartedAt = null;
+  room.countdownEnd = null;
 }
 
 function startCountdown(room) {
   if (room.status !== "waiting") return;
-  if (room.countdownTimer) return;
+  if (room.countdown) return;
   if (activePlayers(room).length < MIN_PLAYERS) return;
 
-  room.countdownStartedAt = Date.now();
+  room.countdownEnd = Date.now() + COUNTDOWN_SECONDS * 1000;
 
   io.to(room.id).emit("game:countdown", {
     seconds: COUNTDOWN_SECONDS
   });
 
-  room.countdownTimer = setInterval(() => {
+  room.countdown = setInterval(() => {
+    const remaining = Math.max(
+      0,
+      Math.ceil((room.countdownEnd - Date.now()) / 1000)
+    );
+
     if (activePlayers(room).length < MIN_PLAYERS) {
       stopCountdown(room);
 
       io.to(room.id).emit("game:countdown_cancelled", {
-        message: "O'yinni boshlash uchun kamida 5 o'yinchi kerak."
+        message: "O'yinchilar soni 5 tadan kamaydi."
       });
 
       return;
     }
 
-    const elapsed = Math.floor(
-      (Date.now() - room.countdownStartedAt) / 1000
-    );
-
-    const remaining = Math.max(
-      0,
-      COUNTDOWN_SECONDS - elapsed
-    );
-
     io.to(room.id).emit("game:countdown", {
       seconds: remaining
     });
 
-    if (remaining === 0) {
+    if (remaining <= 0) {
       stopCountdown(room);
       startGame(room);
     }
   }, 1000);
 }
 
-function startGame(room) {
-  if (room.status !== "waiting") return;
-  if (activePlayers(room).length < MIN_PLAYERS) return;
+// ============================================================
+// ROOM PLAYER COUNT
+// ============================================================
 
-  room.status = "playing";
-  room.gameStartedAt = Date.now();
-  room.gameEndsAt = room.gameStartedAt + GAME_DURATION;
-
-  io.to(room.id).emit("game:started", {
-    duration: GAME_DURATION,
-    endsAt: room.gameEndsAt
+function broadcastRoomCount(room) {
+  io.to(room.id).emit("room:count", {
+    count: activePlayers(room).length,
+    limit: MAX_PLAYERS
   });
 
-  room.gameTimer = setTimeout(() => {
-    finishGame(room).catch(error => {
-      console.error("Game finish:", error);
-    });
-  }, GAME_DURATION);
-
-  broadcastRooms();
+  broadcastRoomList();
 }
 
 // ============================================================
-// GAME RESULT AND REWARDS
+// PLAYER CREATION
 // ============================================================
 
-// 1-, 2-, 3-o'rin Olmos mukofotlari kelishilgan.
-// Koin reyting mukofotlari uchun miqdor hali belgilanmagan.
-// Shu sababli noma'lum miqdor o'zboshimchalik bilan berilmaydi.
+function createRoomPlayer(socket, room, profile) {
+  const position = randomPosition();
 
-async function savePlayerResult(player, place, roomId) {
-  if (player.owner || !player.telegramId) {
-    return { diamonds: 0, coins: 0 };
+  const username = text(profile.username || "", 64);
+  const firstName = text(profile.first_name || "", 100);
+
+  const player = {
+    id: socket.id,
+    telegramId: String(profile.id),
+
+    username,
+    name: firstName || username || "O'yinchi",
+    nickname: text(profile.nickname || firstName || username || "O'yinchi", 24),
+
+    owner: ownerCheck(username),
+
+    x: position.x,
+    z: position.z,
+    angle: Math.random() * Math.PI * 2,
+
+    score: 0,
+    length: 5,
+
+    alive: true,
+    disconnectedAt: null,
+    disconnectTimer: null,
+
+    selectedSkin: "default",
+    selectedFrame: "default",
+
+    boostUntil: 0,
+    elixirUntil: 0,
+
+    trail: []
+  };
+
+  return player;
+}
+
+// ============================================================
+// ROOM JOIN
+// ============================================================
+
+async function joinRoom(socket, room) {
+  if (!room || room.status === "finished") {
+    emitError(socket, "Xona topilmadi.");
+    return;
   }
 
-  if (player.resultSaved) {
+  const previousRoom = getRoom(socket);
+
+  if (previousRoom) {
+    leaveRoom(socket);
+  }
+
+  if (room.players.size >= MAX_PLAYERS) {
+    emitError(socket, "Xona to'la.");
+    return;
+  }
+
+  try {
+    const profile = await DB.getProfile(socket.data.telegramId);
+
+    if (!profile) {
+      emitError(socket, "Profil topilmadi.");
+      return;
+    }
+
+    const player = createRoomPlayer(
+      socket,
+      room,
+      {
+        id: socket.data.telegramId,
+        username: socket.data.username,
+        first_name: socket.data.name,
+        nickname: profile.nickname
+      }
+    );
+
+    player.selectedSkin = profile.selected_skin || "default";
+    player.selectedFrame = profile.selected_frame || "default";
+
+    room.players.set(socket.id, player);
+
+    socket.join(room.id);
+    socket.data.roomId = room.id;
+
+    socket.emit("room:joined", {
+      roomId: room.id,
+      roomName: room.name,
+      self: playerView(player),
+      players: activePlayers(room)
+        .filter(other => other.id !== player.id)
+        .map(playerView),
+      foods: [...room.foods.values()]
+    });
+
+    socket.to(room.id).emit("player:joined", playerView(player));
+
+    broadcastRoomCount(room);
+
+    if (room.status === "waiting") {
+      startCountdown(room);
+    }
+
+    if (room.status === "playing") {
+      socket.emit("game:started", {
+        endsAt: room.endsAt
+      });
+    }
+  } catch (error) {
+    console.error("Xonaga qo'shilish:", error);
+    emitError(socket, "Xonaga kirishda xatolik.");
+  }
+}
+
+// ============================================================
+// LEAVE ROOM
+// ============================================================
+
+function leaveRoom(socket) {
+  const room = getRoom(socket);
+
+  if (!room) return;
+
+  const player = room.players.get(socket.id);
+
+  if (!player) {
+    socket.data.roomId = null;
+    return;
+  }
+
+  socket.leave(room.id);
+  socket.data.roomId = null;
+
+  if (room.status === "waiting") {
+    room.players.delete(socket.id);
+
+    io.to(room.id).emit("player:left", {
+      id: socket.id
+    });
+
+    if (activePlayers(room).length < MIN_PLAYERS) {
+      stopCountdown(room);
+    }
+
+    broadcastRoomCount(room);
+    return;
+  }
+
+  if (room.status === "playing" && player.alive) {
+    player.disconnectedAt = Date.now();
+
+    player.disconnectTimer = setTimeout(() => {
+      const current = room.players.get(player.id);
+
+      if (!current || !current.alive) return;
+
+      eliminatePlayer(room, current, "disconnect");
+    }, DISCONNECT_TIME);
+  }
+}
+
+// ============================================================
+// GAME START
+// ============================================================
+
+function startGame(room) {
+  if (room.status !== "waiting") return;
+
+  const players = activePlayers(room);
+
+  if (players.length < MIN_PLAYERS) return;
+
+  room.status = "playing";
+  room.endsAt = Date.now() + GAME_DURATION;
+
+  createInitialFood(room);
+
+  io.to(room.id).emit("game:started", {
+    duration: GAME_DURATION,
+    endsAt: room.endsAt
+  });
+
+  room.gameTimer = setTimeout(() => {
+    finishGame(room);
+  }, GAME_DURATION);
+
+  broadcastRoomList();
+  }
+    
+// ============================================================
+// FOOD COLLECTION
+// ============================================================
+
+async function collectFood(socket, data = {}) {
+  const room = getRoom(socket);
+  const player = getRoomPlayer(socket);
+
+  if (!room || room.status !== "playing" || !player || !player.alive) {
+    return;
+  }
+
+  const foodId = text(data.id, 100);
+  const food = room.foods.get(foodId);
+
+  if (!food) return;
+
+  // Ovqatni faqat ilon boshiga yaqin bo'lganda olish mumkin.
+  if (distanceSquared(player, food) > 100) return;
+
+  removeFood(room, foodId);
+
+  if (food.type === "juice") {
+    if (JUICE_DURATION > 0) {
+      player.boostUntil = Date.now() + JUICE_DURATION;
+    }
+
+    socket.emit("player:boost", {
+      duration: JUICE_DURATION
+    });
+
+    scheduleFoodRespawn(room, "juice", 1);
+  } else if (food.type === "elixir") {
+    player.elixirUntil = Date.now() + ELIXIR_DURATION;
+    scheduleFoodRespawn(room, "elixir", 1);
+  } else if (food.type === "coin") {
+    if (!player.owner) {
+      try {
+        await DB.addCoins(
+          player.telegramId,
+          1,
+          "arena_coin"
+        );
+      } catch (error) {
+        console.error("Koin mukofoti:", error);
+      }
+    }
+
+    scheduleFoodRespawn(room, "coin", 1);
+  } else {
+    const multiplier = player.elixirUntil > Date.now() ? 2 : 1;
+    const points = Math.max(1, Number(food.value) || 1);
+
+    player.score += points * multiplier;
+    player.length += points;
+
+    socket.emit("food:collected", {
+      score: player.score,
+      length: player.length
+    });
+
+    scheduleFoodRespawn(room, "normal", 1);
+  }
+
+  broadcastLeaderboard(room);
+}
+
+// ============================================================
+// LEADERBOARD
+// ============================================================
+
+function broadcastLeaderboard(room) {
+  const ranking = activePlayers(room)
+    .sort((a, b) => b.length - a.length || b.score - a.score)
+    .slice(0, 10)
+    .map(player => ({
+      id: player.id,
+      name: player.nickname || player.name,
+      score: player.score,
+      length: player.length
+    }));
+
+  io.to(room.id).emit("leaderboard", ranking);
+}
+
+// ============================================================
+// PLAYER MOVEMENT
+// ============================================================
+
+function handlePlayerMove(socket, data = {}) {
+  const room = getRoom(socket);
+  const player = getRoomPlayer(socket);
+
+  if (!room || room.status !== "playing" || !player || !player.alive) {
+    return;
+  }
+
+  const x = Number(data.x);
+  const z = Number(data.z);
+  const angle = Number(data.angle);
+
+  if (
+    !Number.isFinite(x) ||
+    !Number.isFinite(z) ||
+    !Number.isFinite(angle)
+  ) {
+    return;
+  }
+
+  if (!insideWorld(x, z)) {
+    eliminatePlayer(room, player, "boundary");
+    return;
+  }
+
+  // Harakat tezligini server nazorat qiladi.
+  const now = Date.now();
+  const elapsed = Math.max(0.01, (now - (player.lastMoveAt || now)) / 1000);
+  const distance = Math.sqrt(
+    distanceSquared(player, { x, z })
+  );
+
+  const boosted = player.boostUntil > now;
+  const maxSpeed = BASE_SPEED * (boosted ? BOOST_MULTIPLIER : 1);
+  const allowedDistance = maxSpeed * elapsed + 3;
+
+  if (distance > allowedDistance) {
+    return;
+  }
+
+  player.x = x;
+  player.z = z;
+  player.angle = angle;
+  player.lastMoveAt = now;
+
+  socket.to(room.id).emit("player:moved", playerView(player));
+
+  checkPlayerCollisions(room, player);
+}
+
+// ============================================================
+// PLAYER COLLISIONS
+// ============================================================
+
+function checkPlayerCollisions(room, player) {
+  if (!player.alive) return;
+
+  for (const other of activePlayers(room)) {
+    if (other.id === player.id) continue;
+
+    const collisionDistance = 2.2;
+
+    if (
+      distanceSquared(player, other) <
+      collisionDistance * collisionDistance
+    ) {
+      eliminatePlayer(room, player, "snake_collision");
+      return;
+    }
+  }
+}
+
+// ============================================================
+// DROP FOOD WHEN PLAYER DIES
+// ============================================================
+
+function dropPlayerFood(room, player) {
+  const amount = Math.min(30, Math.max(3, Math.floor(player.length / 2)));
+
+  for (let i = 0; i < amount; i++) {
+    const offsetX = (Math.random() - 0.5) * 30;
+    const offsetZ = (Math.random() - 0.5) * 30;
+
+    const food = {
+      id: randomId(),
+      x: Math.max(-HALF_WORLD + 10, Math.min(HALF_WORLD - 10, player.x + offsetX)),
+      z: Math.max(-HALF_WORLD + 10, Math.min(HALF_WORLD - 10, player.z + offsetZ)),
+      type: "drop",
+      value: 1
+    };
+
+    room.foods.set(food.id, food);
+    io.to(room.id).emit("food:spawned", food);
+  }
+}
+
+// ============================================================
+// PLAYER ELIMINATION
+// ============================================================
+
+function eliminatePlayer(room, player, reason = "eliminated") {
+  if (!player || !player.alive) return;
+
+  player.alive = false;
+
+  if (player.disconnectTimer) {
+    clearTimeout(player.disconnectTimer);
+    player.disconnectTimer = null;
+  }
+
+  dropPlayerFood(room, player);
+
+  io.to(room.id).emit("player:died", {
+    id: player.id,
+    reason
+  });
+
+  const socket = io.sockets.sockets.get(player.id);
+
+  if (socket) {
+    socket.emit("player:eliminated", {
+      reason,
+      score: player.score,
+      length: player.length
+    });
+  }
+
+  saveEliminatedPlayer(player, room.id).catch(error => {
+    console.error("Eliminated player result:", error);
+  });
+
+  const alive = activePlayers(room);
+
+  if (alive.length <= 1 && room.status === "playing") {
+    finishGame(room).catch(error => {
+      console.error("Game finish:", error);
+    });
+  }
+
+  broadcastRoomCount(room);
+  broadcastLeaderboard(room);
+}
+
+// ============================================================
+// PLAYER MANUAL DEATH
+// ============================================================
+
+function handlePlayerDeath(socket) {
+  const room = getRoom(socket);
+  const player = getRoomPlayer(socket);
+
+  if (!room || !player || !player.alive) return;
+
+  eliminatePlayer(room, player, "manual");
+}
+  
+// ============================================================
+// SAVE GAME RESULTS
+// ============================================================
+
+async function savePlayerResult(player, place, roomId) {
+  if (player.owner || !player.telegramId || player.resultSaved) {
     return { diamonds: 0, coins: 0 };
   }
 
@@ -544,68 +888,77 @@ async function savePlayerResult(player, place, roomId) {
 
   const diamonds = DIAMOND_REWARDS[place] || 0;
 
-  if (diamonds > 0) {
-    await DB.addDiamonds(
-      player.telegramId,
-      diamonds,
-      `game_place_${place}`
-    );
-  }
-
-  await DB.recordGame(
-    player.telegramId,
-    place === 1,
-    player.score,
-    player.length,
-    {
-      placement: place,
-      room_id: roomId,
-      diamonds_earned: diamonds,
-      coins_earned: 0
+  try {
+    if (diamonds > 0) {
+      await DB.addDiamonds(
+        player.telegramId,
+        diamonds,
+        `game_place_${place}`
+      );
     }
-  );
 
-  await DB.addXP(
-    player.telegramId,
-    Math.max(1, Math.floor(player.score))
-  );
+    await DB.recordGame(
+      player.telegramId,
+      place === 1,
+      player.score,
+      player.length,
+      {
+        placement: place,
+        roomId,
+        diamondsEarned: diamonds,
+        coinsEarned: 0
+      }
+    );
 
-  return {
-    diamonds,
-    coins: 0
-  };
+    await DB.addXP(
+      player.telegramId,
+      Math.max(1, Math.floor(player.score))
+    );
+
+    return { diamonds, coins: 0 };
+  } catch (error) {
+    player.resultSaved = false;
+    throw error;
+  }
 }
 
-async function saveEliminatedPlayer(player, roomId) {
+async function saveEliminatedPlayer(player, roomId, place = 0) {
   if (player.owner || !player.telegramId || player.resultSaved) {
     return;
   }
 
   player.resultSaved = true;
 
-  await DB.recordGame(
-    player.telegramId,
-    false,
-    player.score,
-    player.length,
-    {
-      placement: 0,
-      room_id: roomId
-    }
-  );
+  try {
+    await DB.recordGame(
+      player.telegramId,
+      false,
+      player.score,
+      player.length,
+      {
+        placement: place,
+        roomId,
+        coinsEarned: 0,
+        diamondsEarned: 0
+      }
+    );
 
-  await DB.addXP(
-    player.telegramId,
-    Math.max(1, Math.floor(player.score))
-  );
+    await DB.addXP(
+      player.telegramId,
+      Math.max(1, Math.floor(player.score))
+    );
+  } catch (error) {
+    player.resultSaved = false;
+    throw error;
+  }
 }
 
+// ============================================================
+// FINISH GAME
+// ============================================================
+
 async function finishGame(room) {
-  if (
-    !room ||
-    room.status !== "playing" ||
-    room.finishing
-  ) {
+  if (!room || room.status !== "playing" || room.finishing) {
     return;
   }
 
@@ -617,11 +970,12 @@ async function finishGame(room) {
     room.gameTimer = null;
   }
 
-  const ranking = activePlayers(room).sort(
-    (a, b) =>
+  const ranking = [...room.players.values()]
+    .filter(player => !player.owner)
+    .sort((a, b) =>
       b.length - a.length ||
       b.score - a.score
-  );
+    );
 
   const results = [];
 
@@ -629,28 +983,65 @@ async function finishGame(room) {
     const player = ranking[i];
     const place = i + 1;
 
-    let reward = { diamonds: 0, coins: 0 };
-
     try {
-      reward = await savePlayerResult(
+      const reward = await savePlayerResult(
         player,
         place,
         room.id
       );
-    } catch (error) {
-      console.error("Player result save:", error);
-    }
 
-    results.push({
-      id: player.id,
-      name: player.name,
-      place,
-      length: player.length,
-      score: player.score,
-      diamonds: reward.diamonds,
-      coins: reward.coins,
-      owner: player.owner
-    });
+      results.push({
+        place,
+        name: player.nickname || player.name,
+        score: player.score,
+        length: player.length,
+        diamonds: reward.diamonds,
+        coins: reward.coins
+      });
+    } catch (error) {
+      console.error("Natijani saqlash:", error);
+
+      results.push({
+        place,
+        name: player.nickname || player.name,
+        score: player.score,
+        length: player.length,
+        diamonds: 0,
+        coins: 0,
+        saveError: true
+      });
+    }
+  }
+
+  // O'yin tugashidan oldin halok bo'lganlar ham hisobga olinadi.
+  const eliminated = [...room.players.values()]
+    .filter(player => !player.owner && !player.resultSaved)
+    .sort((a, b) =>
+      b.length - a.length ||
+      b.score - a.score
+    );
+
+  for (const player of eliminated) {
+    try {
+      const place = ranking.length + 1;
+
+      await saveEliminatedPlayer(
+        player,
+        room.id,
+        place
+      );
+
+      results.push({
+        place,
+        name: player.nickname || player.name,
+        score: player.score,
+        length: player.length,
+        diamonds: 0,
+        coins: 0
+      });
+    } catch (error) {
+      console.error("Eliminated result:", error);
+    }
   }
 
   io.to(room.id).emit("game:finished", {
@@ -658,951 +1049,37 @@ async function finishGame(room) {
     winner: results[0] || null
   });
 
-  broadcastRooms();
+  for (const player of room.players.values()) {
+    if (player.disconnectTimer) {
+      clearTimeout(player.disconnectTimer);
+    }
+  }
+
+  room.players.clear();
+  room.foods.clear();
+
+  broadcastRoomList();
 
   setTimeout(() => {
-    for (const player of room.players.values()) {
-      const playerSocket = io.sockets.sockets.get(player.id);
-
-      if (playerSocket) {
-        playerSocket.leave(room.id);
-        playerSocket.data.roomId = null;
-      }
-    }
-
     rooms.delete(room.id);
-    broadcastRooms();
+    broadcastRoomList();
   }, 30000);
 }
 
 // ============================================================
-// PLAYER DEATH
+// ROOM EVENTS
 // ============================================================
 
-async function killPlayer(room, player, reason = "death") {
-  if (!player || !player.alive) return;
-
-  player.alive = false;
-
-  dropPlayerFood(room, player);
-
-  try {
-    await saveEliminatedPlayer(player, room.id);
-  } catch (error) {
-    console.error("Eliminated player save:", error);
-  }
-
-  io.to(room.id).emit("player:died", {
-    id: player.id,
-    reason
-  });
-
-  const playerSocket = io.sockets.sockets.get(player.id);
-
-  if (playerSocket) {
-    playerSocket.emit("player:eliminated", {
-      message: "Siz yengildingiz!"
-    });
-  }
-
-  io.to(room.id).emit("room:count", {
-    count: activePlayers(room).length,
-    limit: MAX_PLAYERS
-  });
-
-  if (
-    room.status === "waiting" &&
-    activePlayers(room).length < MIN_PLAYERS
-  ) {
-    stopCountdown(room);
-
-    io.to(room.id).emit("game:countdown_cancelled", {
-      message: "O'yinchilar soni yetarli emas."
-    });
-  }
-}
-
-// ============================================================
-// PLAYER JOIN
-// ============================================================
-
-function joinRoom(socket, room) {
-  if (!room || room.status === "finished") {
-    emitError(socket, "Xona topilmadi yoki o'yin tugagan.");
-    return;
-  }
-
-  if (room.players.size >= MAX_PLAYERS) {
-    emitError(socket, "Xona to'lgan. Maksimal 50 o'yinchi.");
-    return;
-  }
-
-  if (socket.data.roomId) {
-    leaveRoom(socket);
-  }
-
-  const position = randomPosition();
-
-  const player = {
-    id: socket.id,
-
-    telegramId: socket.data.telegramId,
-    username: socket.data.username,
-
-    name: socket.data.nickname || socket.data.name,
-    nickname: socket.data.nickname || socket.data.name,
-
-    owner: socket.data.owner,
-
-    x: position.x,
-    z: position.z,
-    angle: Math.random() * Math.PI * 2,
-
-    score: 0,
-    length: 5,
-
-    alive: true,
-
-    boostUntil: 0,
-    elixirUntil: 0,
-
-    lastUpdate: Date.now(),
-    disconnectedAt: null,
-
-    resultSaved: false,
-
-    selectedSkin: socket.data.selectedSkin || "default",
-    selectedFrame: socket.data.selectedFrame || "default"
-  };
-
-  room.players.set(socket.id, player);
-
-  socket.join(room.id);
-  socket.data.roomId = room.id;
-
-  socket.emit("room:joined", {
-    roomId: room.id,
-    roomName: room.name,
-    worldSize: WORLD_SIZE,
-    limit: MAX_PLAYERS,
-    status: room.status,
-    gameEndsAt: room.gameEndsAt,
-    self: playerView(player),
-    players: [...room.players.values()].map(playerView),
-    foods: room.foods
-  });
-
-  socket.to(room.id).emit(
-    "player:joined",
-    playerView(player)
-  );
-
-  io.to(room.id).emit("room:count", {
-    count: activePlayers(room).length,
-    limit: MAX_PLAYERS
-  });
-
-  if (room.status === "waiting") {
-    startCountdown(room);
-  }
-
-  broadcastRooms();
-}
-
-// ============================================================
-// DISCONNECT / LEAVE
-// ============================================================
-
-function leaveRoom(socket) {
-  const roomId = socket.data.roomId;
-
-  if (!roomId) return;
-
-  const room = rooms.get(roomId);
-
-  if (room) {
-    const player = room.players.get(socket.id);
-
-    if (player && player.alive) {
-      player.disconnectedAt = Date.now();
-
-      const playerId = player.id;
-
-      setTimeout(async () => {
-        const currentRoom = rooms.get(roomId);
-        const currentPlayer =
-          currentRoom?.players.get(playerId);
-
-        if (
-          currentPlayer &&
-          currentPlayer.alive &&
-          currentPlayer.disconnectedAt
-        ) {
-          await killPlayer(
-            currentRoom,
-            currentPlayer,
-            "disconnect_timeout"
-          );
-
-          currentRoom.players.delete(playerId);
-
-          broadcastRooms();
-        }
-      }, DISCONNECT_TIME);
-    }
-
-    socket.to(roomId).emit("player:left", {
-      id: socket.id
-    });
-  }
-
-  socket.leave(roomId);
-  socket.data.roomId = null;
-
-  broadcastRooms();
-}
-
-// ============================================================
-// GAME MOVEMENT
-// ============================================================
-
-function handlePlayerMove(socket, data = {}) {
-  const room = getRoom(socket);
-  const player = getRoomPlayer(socket);
-
-  if (
-    !room ||
-    !player ||
-    !player.alive ||
-    room.status !== "playing"
-  ) {
-    return;
-  }
-
-  const x = Number(data.x);
-  const z = Number(data.z);
-  const angle = Number(data.angle);
-
-  if (![x, z, angle].every(Number.isFinite)) return;
-  if (!insideWorld(x, z)) {
-    killPlayer(room, player, "wall_collision");
-    return;
-  }
-
-  const now = Date.now();
-
-  const dt = Math.min(
-    0.15,
-    Math.max(0.016, (now - player.lastUpdate) / 1000)
-  );
-
-  const boosted = now < player.boostUntil;
-  const speed = boosted
-    ? BASE_SPEED * BOOST_MULTIPLIER
-    : BASE_SPEED;
-
-  const maxStep = speed * dt + 2;
-
-  const dx = x - player.x;
-  const dz = z - player.z;
-
-  const moved = Math.sqrt(dx * dx + dz * dz);
-
-  // Client yuborgan koordinatalarning tezligi tekshiriladi.
-  if (moved > maxStep) {
-    return;
-  }
-
-  player.x = x;
-  player.z = z;
-  player.angle = angle;
-  player.lastUpdate = now;
-
-  io.to(room.id).emit("player:moved", playerView(player));
-
-  checkFoodCollision(room, player);
-  checkSnakeCollision(room, player);
-
-  updateRoomLeaderboard(room);
-}
-
-// ============================================================
-// FOOD COLLECTION
-// ============================================================
-
-async function checkFoodCollision(room, player) {
-  if (!player.alive) return;
-
-  const radiusSquared = 25;
-
-  for (const food of [...room.foods]) {
-    if (distanceSquared(player, food) > radiusSquared) {
-      continue;
-    }
-    const removed = removeFood(room, food.id);
-
-    if (!removed) continue;
-
-    if (food.type === "normal" || food.type === "drop") {
-      player.score += food.value;
-      player.length += 1;
-    }
-
-    if (food.type === "big") {
-      player.score += food.value;
-      player.length += 3;
-    }
-
-    if (food.type === "koin") {
-      try {
-        if (!player.owner) {
-          await DB.addCoins(
-            player.telegramId,
-            1,
-            "map_koin"
-          );
-        }
-
-        player.score += 1;
-      } catch (error) {
-        console.error("Koin reward:", error);
-      }
-    }
-
-    if (food.type === "juice" && JUICE_DURATION > 0) {
-      player.boostUntil = Date.now() + JUICE_DURATION;
-
-      io.to(player.id).emit("player:boost", {
-        duration: JUICE_DURATION
-      });
-    }
-    if (food.type === "elixir") {
-      player.elixirUntil = Date.now() + ELIXIR_DURATION;
-
-      io.to(player.id).emit("player:elixir", {
-        duration: ELIXIR_DURATION
-      });
-    }
-
-    io.to(room.id).emit("food:collected", {
-      id: player.id,
-      score: player.score,
-      length: player.length,
-      foodType: food.type
-    });
-
-    scheduleFoodRespawn(room);
-  }
-}
-
-// ============================================================
-// SNAKE COLLISION
-// O'z tanasiga tegish o'limga sabab bo'lmaydi.
-// ============================================================
-
-function checkSnakeCollision(room, player) {
-  if (!player.alive || room.status !== "playing") return;
-
-  for (const other of activePlayers(room)) {
-    if (other.id === player.id) continue;
-
-    const radius = 4.5;
-
-    if (distanceSquared(player, other) <= radius * radius) {
-      killPlayer(room, player, "snake_collision");
-      return;
-    }
-  }
-  // ============================================================
-// LEADERBOARD IN ROOM
-// ============================================================
-
-function updateRoomLeaderboard(room) {
-  const ranking = activePlayers(room)
-    .sort((a, b) =>
-      b.length - a.length ||
-      b.score - a.score
-    )
-    .slice(0, 5)
-    .map(player => ({
-      id: player.id,
-      name: player.name,
-      score: player.score,
-      length: player.length
-    }));
-
-  io.to(room.id).emit("leaderboard", ranking);
-}
-  ==========================================================
-// AUTH MIDDLEWARE
-// ============================================================
-
-io.use(async (socket, next) => {
-  try {
-    const user = verifyTelegram(
-      socket.handshake.auth?.initData
-    );
-
-    if (!user) {
-      return next(
-        new Error("Telegram tasdiqlanmadi. Bot orqali kiring.")
-      );
-    }
-
-    const username = user.username || "";
-    const fullName = [
-      user.first_name,
-      user.last_name
-    ].filter(Boolean).join(" ");
-
-    const player = await DB.getPlayer(
-      user.id,
-      username,
-      {
-        first_name: user.first_name,
-        last_name: user.last_name
-      }
-    );
-
-    socket.data.telegramId = String(user.id);
-    socket.data.username = username;
-
-    socket.data.name =
-      fullName ||
-      username ||
-      "O'yinchi";
-
-    socket.data.nickname =
-      player.nickname ||
-      socket.data.name;
-
-    socket.data.owner = ownerCheck(username);
-
-    socket.data.selectedSkin =
-      player.selected_skin || "default";
-
-    socket.data.selectedFrame =
-      player.selected_frame || "default";
-
-    next();
-  } catch (error) {
-    console.error("Telegram auth:", error);
-    next(new Error("Server yoki baza xatosi."));
-  }
-});
-     // ============================================================
-// SOCKET CONNECTION
-// ============================================================
-
-io.on("connection", async (socket) => {
-  console.log("O'yinchi ulandi:", socket.data.name);
-
-  // ----------------------------------------------------------
-  // PROFILE
-  // ----------------------------------------------------------
-
-  socket.on("profile:get", async () => {
-    try {
-      const profile = await DB.getProfile(
-        socket.data.telegramId
-      );
-
-      socket.emit("profile:data", profile);
-    } catch (error) {
-      console.error("Profile:", error);
-      emitError(socket, "Profilni yuklashda xatolik.");
-    }
-  });
-
-  socket.on("profile:public", async (data = {}) => {
-    try {
-      const profile = await DB.getPublicProfile(data.playerId);
-
-      socket.emit("profile:public:data", profile);
-    } catch (error) {
-      emitError(socket, "O'yinchi profilini olishda xatolik.");
-    }
-  });
-
-  socket.on("profile:nickname", async (data = {}) => {
-    try {
-      const result = await DB.updateNickname(
-        socket.data.telegramId,
-        data.nickname
-      );
-
-      if (!result) {
-        emitError(socket, "Nikni o'zgartirib bo'lmadi.");
-        return;
-      }
-
-      socket.data.nickname = result.nickname;
-
-      const profile = await DB.getProfile(
-        socket.data.telegramId
-      );
-
-      socket.emit("profile:data", profile);
-      socket.emit("profile:nickname:success", result);
-    } catch (error) {
-      emitError(socket, error.message);
-    }
-  });
-  ----------------------------------------------------------
-  // SHOP
-  // ----------------------------------------------------------
-
-  socket.on("shop:list", async (data = {}) => {
-    try {
-      const items = await DB.getShopItems(
-        data.type || null
-      );
-
-      socket.emit("shop:data", items);
-    } catch (error) {
-      emitError(socket, "Do'konni yuklashda xatolik.");
-    }
-  });
-
-  socket.on("shop:buy", async (data = {}) => {
-    try {
-      const result = await DB.purchaseShopItem(
-        socket.data.telegramId,
-        data.itemId
-      );
-
-      socket.emit("shop:purchase:result", result);
-
-      if (result.success) {
-        const profile = await DB.getProfile(
-          socket.data.telegramId
-        );
-
-        socket.emit("profile:data", profile);
-      }
-    } catch (error) {
-      emitError(socket, error.message);
-    }
-  });
-
-  socket.on("skin:select", async (data = {}) => {
-    try {
-      const result = await DB.selectSkin(
-        socket.data.telegramId,
-        data.skinId
-      );
-
-      if (!result) {
-        emitError(socket, "Bu ilon terisi sizda mavjud emas.");
-        return;
-      }
-
-      socket.data.selectedSkin = result.selected_skin;
-
-      socket.emit("skin:selected", result);
-      socket.emit(
-        "profile:data",
-        await DB.getProfile(socket.data.telegramId)
-      );
-    } catch (error) {
-      emitError(socket, error.message);
-    }
-  });
-
-  socket.on("frame:select", async (data = {}) => {
-    try {
-      const result = await DB.selectFrame(
-        socket.data.telegramId,
-        data.frameId
-      );
-
-      if (!result) {
-        emitError(socket, "Bu ramka sizda mavjud emas.");
-        return;
-      }
-
-      socket.data.selectedFrame = result.selected_frame;
-
-      socket.emit("frame:selected", result);
-      socket.emit(
-        "profile:data",
-        await DB.getProfile(socket.data.telegramId)
-      );
-    } catch (error) {
-      emitError(socket, error.message);
-    }
-  });
-   // ----------------------------------------------------------
-  // GLOBAL LEADERBOARD
-  // ----------------------------------------------------------
-
-  socket.on("leaderboard:get", async () => {
-    try {
-      const players = await DB.getTopPlayers(100);
-
-      socket.emit("leaderboard:global", players);
-    } catch (error) {
-      emitError(socket, "Reytingni yuklashda xatolik.");
-    }
-  });
-  // ----------------------------------------------------------
-  // GLOBAL CHAT
-  // ----------------------------------------------------------
-
-  socket.on("globalchat:history", async (data = {}) => {
-    try {
-      const messages = await DB.getGlobalMessages(
-        data.limit || 50,
-        data.beforeId || null
-      );
-
-      socket.emit("globalchat:history:data", messages);
-    } catch (error) {
-      emitError(socket, "Global chatni yuklashda xatolik.");
-    }
-  });
-
-  socket.on("globalchat:send", async (data = {}) => {
-    try {
-      const message = await DB.sendGlobalMessage(
-        socket.data.telegramId,
-        data.message
-      );
-
-      io.emit("globalchat:message", {
-        ...message,
-        nickname: socket.data.nickname,
-        username: socket.data.username
-      });
-    } catch (error) {
-      emitError(socket, error.message);
-    }
-  });
-  // ----------------------------------------------------------
-  // ROOM CHAT
-  // ----------------------------------------------------------
-
-  socket.on("roomchat:history", async () => {
-    try {
-      const room = getRoom(socket);
-
-      if (!room) {
-        emitError(socket, "Avval o'yin xonasiga kiring.");
-        return;
-      }
-
-      const messages = await DB.getRoomMessages(room.id, 50);
-
-      socket.emit("roomchat:history:data", messages);
-    } catch (error) {
-      emitError(socket, "Xona chatini yuklashda xatolik.");
-    }
-  });
-
-  socket.on("roomchat:send", async (data = {}) => {
-    try {
-      const room = getRoom(socket);
-
-      if (!room) {
-        emitError(socket, "Avval o'yin xonasiga kiring.");
-        return;
-      }
-
-      const message = await DB.sendRoomMessage(
-        room.id,
-        socket.data.telegramId,
-        data.message
-      );
-
-      io.to(room.id).emit("roomchat:message", {
-        ...message,
-        nickname: socket.data.nickname
-      });
-    } catch (error) {
-      emitError(socket, error.message);
-    }
-  });
-  // ----------------------------------------------------------
-  // FRIENDS
-  // ----------------------------------------------------------
-
-  socket.on("friends:list", async () => {
-    try {
-      const friends = await DB.getFriends(
-        socket.data.telegramId
-      );
-
-      socket.emit("friends:data", friends);
-    } catch (error) {
-      emitError(socket, "Do'stlarni yuklashda xatolik.");
-    }
-  });
-
-  socket.on("friends:requests", async () => {
-    try {
-      const requests = await DB.getFriendRequests(
-        socket.data.telegramId
-      );
-
-      socket.emit("friends:requests:data", requests);
-    } catch (error) {
-      emitError(socket, "So'rovlarni yuklashda xatolik.");
-    }
-  });
-
-  socket.on("friends:request", async (data = {}) => {
-    try {
-      const result = await DB.sendFriendRequest(
-        socket.data.telegramId,
-        data.playerId
-      );
-
-      socket.emit("friends:request:result", result);
-    } catch (error) {
-      emitError(socket, error.message);
-    }
-  });
-
-  socket.on("friends:respond", async (data = {}) => {
-    try {
-      const result = await DB.respondFriendRequest(
-        socket.data.telegramId,
-        data.friendshipId,
-        Boolean(data.accept)
-      );
-
-      socket.emit("friends:respond:result", result);
-
-      if (result.success) {
-        socket.emit(
-          "friends:data",
-          await DB.getFriends(socket.data.telegramId)
-        );
-      }
-    } catch (error) {
-      emitError(socket, error.message);
-    }
-  });
-
-  socket.on("friends:remove", async (data = {}) => {
-    try {
-      const result = await DB.removeFriend(
-        socket.data.telegramId,
-        data.playerId
-      );
-
-      socket.emit("friends:remove:result", {
-        success: result
-      });
-
-      socket.emit(
-        "friends:data",
-        await DB.getFriends(socket.data.telegramId)
-      );
-    } catch (error) {
-      emitError(socket, error.message);
-    }
-  });
-    
-  // ----------------------------------------------------------
-  // PRIVATE MESSAGES
-  // ----------------------------------------------------------
-
-  socket.on("dm:history", async (data = {}) => {
-    try {
-      const messages = await DB.getPrivateMessages(
-        socket.data.telegramId,
-        data.playerId,
-        data.limit || 50
-      );
-
-      socket.emit("dm:history:data", {
-        playerId: String(data.playerId),
-        messages
-      });
-    } catch (error) {
-      emitError(socket, error.message);
-    }
-  });
-
-  socket.on("dm:send", async (data = {}) => {
-    try {
-      const result = await DB.sendPrivateMessage(
-        socket.data.telegramId,
-        data.playerId,
-        data.message
-      );
-
-      if (!result.success) {
-        socket.emit("dm:send:result", result);
-        return;
-      }
-
-      const message = {
-        ...result.message,
-        sender_nickname: socket.data.nickname
-      };
-
-      socket.emit("dm:message", message);
-      socket.emit("dm:send:result", { success: true });
-
-      for (const connected of io.sockets.sockets.values()) {
-        if (
-          String(connected.data.telegramId) ===
-          String(data.playerId)
-        ) {
-          connected.emit("dm:message", message);
-        }
-      }
-    } catch (error) {
-      emitError(socket, error.message);
-    }
-  });
-  
-  // ----------------------------------------------------------
-  // SETTINGS
-  // ----------------------------------------------------------
-
-  socket.on("settings:get", async () => {
-    try {
-      const settings = await DB.getSettings(
-        socket.data.telegramId
-      );
-
-      socket.emit("settings:data", settings);
-    } catch (error) {
-      emitError(socket, "Sozlamalarni olishda xatolik.");
-    }
-  });
-
-  socket.on("settings:update", async (data = {}) => {
-    try {
-      const settings = await DB.updateSettings(
-        socket.data.telegramId,
-        data
-      );
-
-      socket.emit("settings:data", settings);
-      socket.emit("settings:updated", {
-        success: true
-      });
-    } catch (error) {
-      emitError(socket, error.message);
-    }
-  });
-  // ----------------------------------------------------------
-  // NOTIFICATIONS
-  // ----------------------------------------------------------
-
-  socket.on("notifications:get", async () => {
-    try {
-      const notifications = await DB.getNotifications(
-        socket.data.telegramId,
-        50
-      );
-
-      socket.emit("notifications:data", notifications);
-    } catch (error) {
-      emitError(socket, "Bildirishnomalarni olishda xatolik.");
-    }
-  });
-
-  socket.on("notifications:read", async (data = {}) => {
-    try {
-      const success = await DB.markNotificationRead(
-        socket.data.telegramId,
-        data.notificationId
-      );
-
-      socket.emit("notifications:read:result", { success });
-    } catch (error) {
-      emitError(socket, error.message);
-    }
-  });
-
-  socket.on("notifications:readall", async () => {
-    try {
-      const count = await DB.markAllNotificationsRead(
-        socket.data.telegramId
-      );
-
-      socket.emit("notifications:readall:result", {
-        count
-      });
-    } catch (error) {
-      emitError(socket, error.message);
-    }
-    });
-
-  // ----------------------------------------------------------
-  // ROOM INVITATIONS
-  // ----------------------------------------------------------
-
-  socket.on("room:invite", async (data = {}) => {
-    try {
-      const room = getRoom(socket);
-
-      if (!room) {
-        emitError(socket, "Avval xonaga kiring.");
-        return;
-      }
-
-      const result = await DB.createRoomInvite(
-        socket.data.telegramId,
-        data.playerId,
-        room.id
-      );
-
-      socket.emit("room:invite:result", result);
-    } catch (error) {
-      emitError(socket, error.message);
-    }
-  });
-
-  socket.on("room:invite:respond", async (data = {}) => {
-    try {
-      const result = await DB.respondRoomInvite(
-        socket.data.telegramId,
-        data.inviteId,
-        Boolean(data.accept)
-      );
-
-      socket.emit("room:invite:respond:result", result);
-    } catch (error) {
-      emitError(socket, error.message);
-    }
-  });
-  // ----------------------------------------------------------
-  // ROOMS LIST
-  // ----------------------------------------------------------
-
+function registerRoomEvents(socket) {
   socket.on("rooms:list", () => {
-    socket.emit(
-      "rooms:list",
-      [...rooms.values()]
-        .filter(room =>
-          !room.private &&
-          room.status !== "finished"
-        )
-        .map(room => ({
-          id: room.id,
-          name: room.name,
-          count: activePlayers(room).length,
-          limit: MAX_PLAYERS,
-          status: room.status
-        }))
-    );
+    socket.emit("rooms:list", getRoomList());
   });
-  // ----------------------------------------------------------
-  // QUICK JOIN
-  // ----------------------------------------------------------
 
   socket.on("room:quick", () => {
-    let room = [...rooms.values()].find(
-      item =>
-        !item.private &&
-        item.status !== "finished" &&
-        item.players.size < MAX_PLAYERS
+    let room = [...rooms.values()].find(item =>
+      !item.private &&
+      item.status !== "finished" &&
+      item.players.size < MAX_PLAYERS
     );
 
     if (!room) {
@@ -1611,9 +1088,6 @@ io.on("connection", async (socket) => {
 
     joinRoom(socket, room);
   });
-  // ----------------------------------------------------------
-  // CREATE ROOM
-  // ----------------------------------------------------------
 
   socket.on("room:create", (data = {}) => {
     const isPrivate = Boolean(data.isPrivate);
@@ -1632,9 +1106,6 @@ io.on("connection", async (socket) => {
 
     joinRoom(socket, room);
   });
-    // ----------------------------------------------------------
-  // JOIN ROOM
-  // ----------------------------------------------------------
 
   socket.on("room:join", (data = {}) => {
     const room = rooms.get(String(data.roomId || ""));
@@ -1654,61 +1125,434 @@ io.on("connection", async (socket) => {
 
     joinRoom(socket, room);
   });
-  // ----------------------------------------------------------
-  // MOVEMENT
-  // ----------------------------------------------------------
-
-  socket.on("player:move", (data = {}) => {
-    handlePlayerMove(socket, data);
-  });
-  // ----------------------------------------------------------
-  // MOVEMENT
-  // ----------------------------------------------------------
-
-  socket.on("player:move", (data = {}) => {
-    handlePlayerMove(socket, data);
-  });
-
-  // ----------------------------------------------------------
-  // LEAVE ROOM
-  // ----------------------------------------------------------
 
   socket.on("room:leave", () => {
     leaveRoom(socket);
   });
 
-  // ----------------------------------------------------------
-  // JUICE BUTTON
-  // ----------------------------------------------------------
+  socket.on("player:move", (data = {}) => {
+    handlePlayerMove(socket, data);
+  });
+
+  socket.on("food:collect", (data = {}) => {
+    collectFood(socket, data).catch(error => {
+      console.error("Food collection:", error);
+    });
+  });
+
+  socket.on("player:die", () => {
+    handlePlayerDeath(socket);
+  });
 
   socket.on("player:boost", () => {
-    const room = getRoom(socket);
     const player = getRoomPlayer(socket);
 
-    if (!room || !player || !player.alive) return;
+    if (!player || !player.alive) return;
     if (JUICE_DURATION <= 0) return;
-
-    // Tezlik faqat sharbat yig'ilgandan keyin beriladi.
     if (player.boostUntil <= Date.now()) return;
 
     socket.emit("player:boost", {
       duration: player.boostUntil - Date.now()
     });
   });
-  // ----------------------------------------------------------
-  // DISCONNECT
-  // ----------------------------------------------------------
+}
 
-  socket.on("disconnect", () => {
-    console.log("O'yinchi uzildi:", socket.data.name);
-    leaveRoom(socket);
+// ============================================================
+// PROFILE AND MINI APP EVENTS
+// ============================================================
+
+function registerProfileEvents(socket) {
+  socket.on("profile:get", async () => {
+    try {
+      const profile = await DB.getProfile(socket.data.telegramId);
+      socket.emit("profile:data", profile);
+    } catch (error) {
+      console.error("Profile:", error);
+      emitError(socket, "Profilni olishda xatolik.");
+    }
   });
 
-  // ----------------------------------------------------------
-  // INITIAL DATA
-  // ----------------------------------------------------------
+  socket.on("profile:public", async (data = {}) => {
+    try {
+      const profile = await DB.getPublicProfile(data.playerId);
+
+      socket.emit("profile:public:data", profile);
+    } catch (error) {
+      console.error("Public profile:", error);
+      emitError(socket, "Profil topilmadi.");
+    }
+  });
+
+  socket.on("profile:nickname", async (data = {}) => {
+    try {
+      const result = await DB.updateNickname(
+        socket.data.telegramId,
+        data.nickname
+      );
+
+      socket.emit("profile:nickname:success", result);
+    } catch (error) {
+      emitError(socket, error.message);
+    }
+  });
+
+  socket.on("shop:list", async (data = {}) => {
+    try {
+      const items = await DB.getShopItems(data.type || null);
+
+      socket.emit("shop:list", items);
+    } catch (error) {
+      console.error("Shop:", error);
+      emitError(socket, "Do'konni yuklashda xatolik.");
+    }
+  });
+
+  socket.on("shop:purchase", async (data = {}) => {
+    try {
+      const result = await DB.purchaseShopItem(
+        socket.data.telegramId,
+        data.itemId
+      );
+
+      socket.emit("shop:purchase:success", result);
+
+      const profile = await DB.getProfile(
+        socket.data.telegramId
+      );
+
+      socket.emit("profile:data", profile);
+    } catch (error) {
+      emitError(socket, error.message);
+    }
+  });
+
+  socket.on("skin:select", async (data = {}) => {
+    try {
+      const result = await DB.selectSkin(
+        socket.data.telegramId,
+        data.skinId
+      );
+
+      socket.emit("skin:selected", result);
+
+      socket.emit(
+        "profile:data",
+        await DB.getProfile(socket.data.telegramId)
+      );
+    } catch (error) {
+      emitError(socket, error.message);
+    }
+  });
+
+  socket.on("frame:select", async (data = {}) => {
+    try {
+      const result = await DB.selectFrame(
+        socket.data.telegramId,
+        data.frameId
+      );
+
+      socket.emit("frame:selected", result);
+
+      socket.emit(
+        "profile:data",
+        await DB.getProfile(socket.data.telegramId)
+      );
+    } catch (error) {
+      emitError(socket, error.message);
+    }
+  });
+
+  socket.on("leaderboard:get", async () => {
+    try {
+      socket.emit(
+        "leaderboard:global",
+        await DB.getTopPlayers(100)
+      );
+    } catch (error) {
+      emitError(socket, "Reytingni olishda xatolik.");
+    }
+  });
+}
+
+// ============================================================
+// SOCIAL EVENTS
+// ============================================================
+
+function registerSocialEvents(socket) {
+  socket.on("chat:global:get", async () => {
+    try {
+      socket.emit(
+        "chat:global:data",
+        await DB.getGlobalMessages(50)
+      );
+    } catch (error) {
+      emitError(socket, "Chatni yuklashda xatolik.");
+    }
+  });
+
+  socket.on("chat:global:send", async data => {
+    try {
+      const message = await DB.sendGlobalMessage(
+        socket.data.telegramId,
+        data.message
+      );
+
+      io.emit("chat:global:new", message);
+    } catch (error) {
+      emitError(socket, error.message);
+    }
+  });
+
+  socket.on("chat:room:get", async () => {
+    try {
+      const room = getRoom(socket);
+      if (!room) return;
+
+      socket.emit(
+        "chat:room:data",
+        await DB.getRoomMessages(room.id, 50)
+      );
+    } catch (error) {
+      emitError(socket, "Xona chatini yuklashda xatolik.");
+    }
+  });
+
+  socket.on("chat:room:send", async data => {
+    try {
+      const room = getRoom(socket);
+      if (!room) return;
+
+      const message = await DB.sendRoomMessage(
+        room.id,
+        socket.data.telegramId,
+        data.message
+      );
+
+      io.to(room.id).emit("chat:room:new", message);
+    } catch (error) {
+      emitError(socket, error.message);
+    }
+  });
+
+  socket.on("friends:get", async () => {
+    try {
+      socket.emit(
+        "friends:data",
+        await DB.getFriends(socket.data.telegramId)
+      );
+    } catch (error) {
+      emitError(socket, "Do'stlarni olishda xatolik.");
+    }
+  });
+
+  socket.on("friends:requests", async () => {
+    try {
+      socket.emit(
+        "friends:requests:data",
+        await DB.getFriendRequests(socket.data.telegramId)
+      );
+    } catch (error) {
+      emitError(socket, "So'rovlarni olishda xatolik.");
+    }
+  });
+
+  socket.on("friends:request", async data => {
+    try {
+      const result = await DB.sendFriendRequest(
+        socket.data.telegramId,
+        data.playerId
+      );
+
+      socket.emit("friends:request:success", result);
+    } catch (error) {
+      emitError(socket, error.message);
+    }
+  });
+
+  socket.on("friends:respond", async data => {
+    try {
+      const result = await DB.respondFriendRequest(
+        socket.data.telegramId,
+        data.requestId,
+        Boolean(data.accept)
+      );
+
+      socket.emit("friends:respond:success", result);
+    } catch (error) {
+      emitError(socket, error.message);
+    }
+  });
+
+  socket.on("friends:remove", async data => {
+    try {
+      const result = await DB.removeFriend(
+        socket.data.telegramId,
+        data.playerId
+      );
+
+      socket.emit("friends:remove:success", result);
+    } catch (error) {
+      emitError(socket, error.message);
+    }
+  });
+
+  socket.on("chat:private:get", async data => {
+    try {
+      socket.emit(
+        "chat:private:data",
+        await DB.getPrivateMessages(
+          socket.data.telegramId,
+          data.playerId,
+          50
+        )
+      );
+    } catch (error) {
+      emitError(socket, "Xabarlarni olishda xatolik.");
+    }
+  });
+
+  socket.on("chat:private:send", async data => {
+    try {
+      const message = await DB.sendPrivateMessage(
+        socket.data.telegramId,
+        data.playerId,
+        data.message
+      );
+
+      socket.emit("chat:private:sent", message);
+    } catch (error) {
+      emitError(socket, error.message);
+    }
+  });
+}
+
+// ============================================================
+// SETTINGS AND NOTIFICATIONS
+// ============================================================
+
+function registerSettingsEvents(socket) {
+  socket.on("settings:get", async () => {
+    try {
+      socket.emit(
+        "settings:data",
+        await DB.getSettings(socket.data.telegramId)
+      );
+    } catch (error) {
+      emitError(socket, "Sozlamalarni olishda xatolik.");
+    }
+  });
+
+  socket.on("settings:update", async data => {
+    try {
+      const settings = await DB.updateSettings(
+        socket.data.telegramId,
+        data
+      );
+
+      socket.emit("settings:data", settings);
+    } catch (error) {
+      emitError(socket, error.message);
+    }
+  });
+
+  socket.on("notifications:get", async () => {
+    try {
+      socket.emit(
+        "notifications:data",
+        await DB.getNotifications(socket.data.telegramId)
+      );
+    } catch (error) {
+      emitError(socket, "Bildirishnomalarni olishda xatolik.");
+    }
+  });
+
+  socket.on("notifications:read", async data => {
+    try {
+      const result = await DB.markNotificationRead(
+        socket.data.telegramId,
+        data.id
+      );
+
+      socket.emit("notifications:read:success", result);
+    } catch (error) {
+      emitError(socket, error.message);
+    }
+  });
+
+  socket.on("notifications:read_all", async () => {
+    try {
+      const result = await DB.markAllNotificationsRead(
+        socket.data.telegramId
+      );
+
+      socket.emit("notifications:read_all:success", result);
+    } catch (error) {
+      emitError(socket, error.message);
+    }
+  });
+
+  socket.on("room:invite", async data => {
+    try {
+      const result = await DB.createRoomInvite(
+        socket.data.telegramId,
+        data.playerId,
+        data.roomId
+      );
+
+      socket.emit("room:invite:success", result);
+    } catch (error) {
+      emitError(socket, error.message);
+    }
+  });
+
+  socket.on("room:invite:respond", async data => {
+    try {
+      const result = await DB.respondRoomInvite(
+        socket.data.telegramId,
+        data.inviteId,
+        Boolean(data.accept)
+      );
+
+      socket.emit("room:invite:respond:success", result);
+    } catch (error) {
+      emitError(socket, error.message);
+    }
+  });
+}
+
+// ============================================================
+// SOCKET CONNECTION
+// ============================================================
+
+io.use((socket, next) => {
+  try {
+    const initData = socket.handshake.auth?.initData;
+    const user = verifyTelegram(initData);
+
+    if (!user) {
+      return next(new Error("Telegram tasdiqlash muvaffaqiyatsiz."));
+    }
+
+    socket.data.telegramId = String(user.id);
+    socket.data.username = user.username || "";
+    socket.data.name = user.first_name || "O'yinchi";
+
+    next();
+  } catch (error) {
+    next(new Error("Ulanishda xatolik."));
+  }
+});
+
+io.on("connection", async socket => {
+  console.log("O'yinchi ulandi:", socket.data.telegramId);
 
   try {
+    await DB.getPlayer(
+      socket.data.telegramId,
+      socket.data.username,
+      { first_name: socket.data.name }
+    );
+
     socket.emit(
       "profile:data",
       await DB.getProfile(socket.data.telegramId)
@@ -1718,13 +1562,70 @@ io.on("connection", async (socket) => {
       "settings:data",
       await DB.getSettings(socket.data.telegramId)
     );
+
+    registerRoomEvents(socket);
+    registerProfileEvents(socket);
+    registerSocialEvents(socket);
+    registerSettingsEvents(socket);
+
   } catch (error) {
-    console.error("Initial data:", error);
+    console.error("Socket connection:", error);
+    socket.disconnect(true);
   }
+
+  socket.on("disconnect", () => {
+    console.log("O'yinchi uzildi:", socket.data.telegramId);
+    leaveRoom(socket);
+  });
 });
 
 // ============================================================
-// START SERVER
+// TELEGRAM BOT
+// ============================================================
+
+if (bot) {
+  bot.start(async ctx => {
+    try {
+      const user = ctx.from;
+
+      await DB.getPlayer(
+        String(user.id),
+        user.username || "",
+        {
+          first_name: user.first_name || "",
+          last_name: user.last_name || ""
+        }
+      );
+
+      const keyboard = Markup.inlineKeyboard([
+        [
+          Markup.button.webApp(
+            "🎮 O'YINNI BOSHLASH",
+            GAME_URL
+          )
+        ]
+      ]);
+
+      await ctx.reply(
+        `🐍 SALOM, ${text(user.first_name, 50)}!\n\n` +
+        "Snake Arena olamiga xush kelibsiz!\n" +
+        "O'zingizning iloningizni boshqaring, ovqat yig'ing " +
+        "va boshqa o'yinchilar bilan bellashing.",
+        keyboard
+      );
+    } catch (error) {
+      console.error("Bot start:", error);
+      ctx.reply("Xatolik yuz berdi. Keyinroq urinib ko'ring.");
+    }
+  });
+
+  bot.catch(error => {
+    console.error("Telegram bot:", error);
+  });
+}
+
+// ============================================================
+// SERVER START
 // ============================================================
 
 async function startServer() {
@@ -1732,29 +1633,28 @@ async function startServer() {
     await DB.initDatabase();
 
     server.listen(PORT, () => {
-      console.log("----------------------------------");
-      console.log("🐍 SNAKE ARENA SERVER ONLINE");
+      console.log("==================================");
+      console.log("SNAKE ARENA SERVER ONLINE");
       console.log("Port:", PORT);
       console.log("World:", WORLD_SIZE);
       console.log("Maximum players:", MAX_PLAYERS);
       console.log("Minimum players:", MIN_PLAYERS);
-      console.log("Game duration:", GAME_DURATION / 60000, "minutes");
+      console.log("Game duration: 20 minutes");
       console.log("PostgreSQL: connected");
-      console.log("----------------------------------");
+      console.log("==================================");
     });
 
     if (bot) {
       await bot.launch();
       console.log("Telegram bot ishga tushdi.");
-    } else {
-      console.log("BOT_TOKEN mavjud emas. Bot ishga tushmadi.");
     }
   } catch (error) {
-    console.error("Serverni ishga tushirish xatosi:", error);
+    console.error("Server start error:", error);
     process.exit(1);
   }
-        }
-  // ============================================================
+}
+
+// ============================================================
 // GRACEFUL SHUTDOWN
 // ============================================================
 
@@ -1762,8 +1662,7 @@ async function shutdown(signal) {
   if (shuttingDown) return;
 
   shuttingDown = true;
-
-  console.log(`${signal}: server to'xtatilmoqda...`);
+  console.log(signal, "Server to'xtatilmoqda...");
 
   for (const room of rooms.values()) {
     stopCountdown(room);
@@ -1771,13 +1670,19 @@ async function shutdown(signal) {
     if (room.gameTimer) {
       clearTimeout(room.gameTimer);
     }
+
+    for (const player of room.players.values()) {
+      if (player.disconnectTimer) {
+        clearTimeout(player.disconnectTimer);
+      }
+    }
   }
 
   if (bot) {
     try {
       await bot.stop(signal);
     } catch (error) {
-      console.error("Bot stop:", error);
+      console.error("Bot shutdown:", error);
     }
   }
 
@@ -1787,7 +1692,7 @@ async function shutdown(signal) {
     try {
       await DB.closeDatabase();
     } catch (error) {
-      console.error("Database close:", error);
+      console.error("Database shutdown:", error);
     }
 
     process.exit(0);
@@ -1799,14 +1704,17 @@ async function shutdown(signal) {
 process.on("SIGTERM", () => shutdown("SIGTERM"));
 process.on("SIGINT", () => shutdown("SIGINT"));
 
-process.on("unhandledRejection", (error) => {
+process.on("unhandledRejection", error => {
   console.error("Unhandled rejection:", error);
 });
 
-process.on("uncaughtException", (error) => {
+process.on("uncaughtException", error => {
   console.error("Uncaught exception:", error);
   shutdown("uncaughtException");
 });
 
+// ============================================================
+// START
+// ============================================================
+
 startServer();
-  
